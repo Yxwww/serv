@@ -16,6 +16,7 @@ export type IconId =
   | "brand-svelte"
   | "brand-swift"
   | "brand-terraform"
+  | "chevron-down"
   | "file"
   | "file-certificate"
   | "file-code"
@@ -42,6 +43,8 @@ export type IconId =
   | "file-type-zip"
   | "folder"
   | "folder-open"
+  | "git-branch"
+  | "git-pull-request"
   | "json"
   | "lock"
   | "markdown"
@@ -51,8 +54,8 @@ export type IconId =
   | "video"
   | "x";
 
-export const SPRITE_HASH = "0db5744870ef";
-export const SPRITE_URL = "/?icons=0db5744870ef";
+export const SPRITE_HASH = "e4a466029a39";
+export const SPRITE_URL = "/?icons=e4a466029a39";
 
 export const EXTENSION_ICONS: ReadonlyMap<string, IconId> = new Map<string, IconId>([
   [".7z", "file-type-zip"],

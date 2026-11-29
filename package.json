@@ -21,9 +21,10 @@
     "start": "bun run src/cli.ts",
     "build:icons": "bun scripts/build-file-icons.ts",
     "build:css": "tailwindcss -i ./src/styles.input.css -o ./src/styles.css --minify",
+    "build:git": "bun build src/git-client.ts --minify --target=browser --format=esm --outfile=src/git-client.bundle.js",
     "build:search": "bun build src/search.ts --minify --target=browser --format=esm --outfile=src/search.bundle.js",
     "build:review": "bun build src/review/client.ts --minify --target=browser --format=esm --outfile=src/review/review.bundle.js",
-    "build": "bun run build:icons && bun run build:css && bun run build:search && bun run build:review"
+    "build": "bun run build:icons && bun run build:css && bun run build:git && bun run build:search && bun run build:review"
   },
   "keywords": [
     "bun",

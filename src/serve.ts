@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
   AUDIO_EXTS,
@@ -20,6 +20,7 @@ import {
   renderBinaryViewer,
   renderError,
   renderFrameViewer,
+  renderGitCard,
   renderImageViewer,
   renderListing,
   renderMarkdownHtml,
@@ -31,15 +32,18 @@ import {
   type ImageLink,
 } from "./render";
 import {
+  collectGitLines,
   readTreeLevel,
   readTreeLevels,
   renderSidebar,
   renderTreeFragment,
   treeRowPaths,
   type TreeEntry,
+  type TreeGitLines,
   type TreeLevels,
 } from "./tree";
 import { entriesUnder, rowPath, scanFiles, tagRows, type Entry as Tag, type Row } from "./files";
+import { gitCardResult, type GitChange } from "./git";
 
 type Input = { kind: "dir" | "file"; root: string; startPath: string };
 
@@ -360,15 +364,19 @@ async function pageTree(
   isDir: boolean,
   current?: readonly TreeEntry[],
   extra: readonly Row[] = [],
-): Promise<{ levels: TreeLevels; tags: Map<string, Tag> }> {
+): Promise<{ levels: TreeLevels; tags: Map<string, Tag>; lines: TreeGitLines }> {
   const levels = readTreeLevels(root, rel, isDir, current);
-  const tags = await tagLevels(root, levels, extra);
-  return { levels, tags };
+  // Tags and git status are independent; repo rows only pay for gitLine.
+  const [tags, lines] = await Promise.all([
+    tagLevels(root, levels, extra),
+    collectGitLines(root, levels, true),
+  ]);
+  return { levels, tags, lines };
 }
 
 async function sidebarFor(root: string, rel: string, isDir: boolean): Promise<string> {
-  const { levels, tags } = await pageTree(root, rel, isDir);
-  return renderSidebar(root, rel, tags, levels);
+  const { levels, tags, lines } = await pageTree(root, rel, isDir);
+  return renderSidebar(root, rel, tags, levels, lines);
 }
 
 async function route(
@@ -389,6 +397,7 @@ async function route(
   const target = resolveRequest(root, url.pathname);
   const rootLabel = basename(root) || root;
   const raw = url.searchParams.has("raw");
+  const wantsGit = url.searchParams.has("git");
   const range = headerValue(headers, "range");
   const serveFile = (path: string, type?: string, extra: Record<string, string> = {}) =>
     fileResponse(path, type, extra, range);
@@ -405,6 +414,17 @@ async function route(
     return htmlResponse(renderNotFound({ rootLabel, path, sidebar: await sidebarFor(root, "", true) }), 404);
   }
 
+  if (wantsGit) {
+    // No cross-site page may probe repo state through the viewer. Curl and
+    // same-origin fetches send no site header or `same-origin`/`none`.
+    const site = headerValue(headers, "sec-fetch-site");
+    if (site !== undefined && site !== "same-origin" && site !== "none") {
+      return textResponse("Forbidden\n", 403);
+    }
+    // `?git` is a directory-only fragment; a file has no repo card.
+    if (target.kind !== "dir") return textResponse("Not Found\n", 404);
+  }
+
   const dest = headerValue(headers, "sec-fetch-dest");
   const ext = extname(target.path).toLowerCase();
 
@@ -417,13 +437,42 @@ async function route(
           headers: { location: url.pathname + "/" + url.search, "content-length": "0" },
         });
       }
+      if (wantsGit) {
+        const result = await gitCardResult(target.path);
+        if (!result.card) {
+          return textResponse(result.timedOut ? "Gateway Timeout\n" : "Not Found\n", result.timedOut ? 504 : 404);
+        }
+        const card = result.card;
+        // Status paths are repo-root relative; compare through the real path
+        // so a served root below a symlinked temp dir still matches git's top.
+        let rootAbs = resolve(root);
+        try {
+          rootAbs = realpathSync(rootAbs);
+        } catch {
+          // Keep the lexical root.
+        }
+        const prefix = rootAbs.endsWith(sep) ? rootAbs : rootAbs + sep;
+        const changeHref = (change: GitChange): string | null => {
+          // A deleted path has no page: render its name as text.
+          if (change.status.includes("D")) return null;
+          const abs = resolve(card.top, change.path);
+          if (abs !== rootAbs && !abs.startsWith(prefix)) return null;
+          const rel = abs === rootAbs ? "" : abs.slice(prefix.length);
+          if (!rel) return null;
+          return "/" + rel.split("/").map(encodeURIComponent).join("/");
+        };
+        return htmlResponse(renderGitCard(card, changeHref), 200, { "cache-control": "no-store" });
+      }
       if (url.searchParams.has("files")) {
         return jsonResponse(entriesUnder(await scanFiles(root), target.rel));
       }
       if (url.searchParams.has("tree")) {
         const levels = readTreeLevel(root, target.rel);
-        const tags = await tagRows(root, treeRowPaths(levels));
-        return htmlResponse(renderTreeFragment(target.rel, tags, levels));
+        const [tags, lines] = await Promise.all([
+          tagRows(root, treeRowPaths(levels)),
+          collectGitLines(root, levels),
+        ]);
+        return htmlResponse(renderTreeFragment(target.rel, tags, levels, lines));
       }
 
       const indexFile = isFile(join(target.path, "index.html"));
@@ -439,7 +488,7 @@ async function route(
       const extra = shownEntries(entries, showAll).map((entry) => ({
         path: rowPath(target.rel, entry.name, entry.dir),
       }));
-      const { levels, tags } = await pageTree(root, target.rel, true, entries, extra);
+      const { levels, tags, lines } = await pageTree(root, target.rel, true, entries, extra);
       return htmlResponse(
         renderListing({
           rootLabel,
@@ -448,7 +497,7 @@ async function route(
           hasIndexHtml: indexFile,
           readmeHtml: readmeText ? renderMarkdownHtml(readmeText.text) : undefined,
           readmeTruncated: readmeText?.truncated ? SOURCE_LIMIT : undefined,
-          sidebar: renderSidebar(root, target.rel, tags, levels),
+          sidebar: renderSidebar(root, target.rel, tags, levels, lines),
           tags,
           view,
           showAll,

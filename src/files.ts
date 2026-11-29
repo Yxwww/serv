@@ -70,7 +70,7 @@ export function rowPath(rel: string, name: string, dir = false): string {
 type Repo = { git: string; top: string };
 const repoCache = new Map<string, Repo | null>();
 
-async function repoFor(root: string): Promise<Repo | null> {
+export async function repoFor(root: string): Promise<Repo | null> {
   const git = Bun.which("git");
   if (!git) return null;
   const cached = repoCache.get(root);
