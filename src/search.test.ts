@@ -3,6 +3,7 @@ import { Fzf } from "fzf";
 import { PRE_PAINT } from "./render";
 import { dispatchKey, highlightSegments, initSearch, originalPositions, type Binding } from "./search";
 import { resultHref } from "./browser";
+import { GIT_CLOSE_EVENT } from "./git/keys";
 
 type FakeElement = {
   tagName: string;
@@ -138,7 +139,10 @@ function findById(root: FakeElement, id: string): FakeElement | undefined {
   return undefined;
 }
 
-function fakeDocument(rows: FakeElement[] = [], opts: { md?: "source" | "rendered" } = {}) {
+function fakeDocument(
+  rows: FakeElement[] = [],
+  opts: { md?: "source" | "rendered"; git?: boolean } = {},
+) {
   const html = element("html");
   const body = element("body");
   const palette = element("div");
@@ -155,12 +159,14 @@ function fakeDocument(rows: FakeElement[] = [], opts: { md?: "source" | "rendere
   mdLinks.rendered.attrs.set("data-md-link", "rendered");
   mdLinks.source.attrs.set("data-md-link", "source");
   if (opts.md) html.className = `serv-md-page serv-md-${opts.md}`;
+  const popover = opts.git ? element("div") : null;
   const byId = new Map<string, FakeElement>([
     ["serv-palette", palette],
     ["serv-search-input", input],
     ["serv-search-list", list],
     ["serv-search-status", status],
   ]);
+  if (popover) byId.set("serv-git-popover", popover);
   const listeners = new Map<string, (event: any) => void>();
   const doc = {
     documentElement: html,
@@ -178,6 +184,10 @@ function fakeDocument(rows: FakeElement[] = [], opts: { md?: "source" | "rendere
     createDocumentFragment: () => element("#fragment"),
     addEventListener(type: string, fn: (event: any) => void) {
       listeners.set(type, fn);
+    },
+    dispatchEvent(event: Event) {
+      listeners.get(event.type)?.(event);
+      return true;
     },
   };
   return {
@@ -420,6 +430,18 @@ describe("keymap wiring", () => {
       restoreFetch();
       storage.restore();
     }
+  });
+
+  test("Escape closes an open git popover through the page keymap", () => {
+    const fake = fakeDocument([], { git: true });
+    let closed = 0;
+    fake.doc.addEventListener(GIT_CLOSE_EVENT, () => closed++);
+    initSearch(fake.doc);
+
+    const { event, prevented } = press({ key: "Escape" });
+    fake.keydown(event);
+    expect(closed).toBe(1);
+    expect(prevented()).toBe(1);
   });
 
   test("Shift+S flips Preview/Source only on Markdown pages and is skipped in fields", () => {

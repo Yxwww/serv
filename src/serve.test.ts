@@ -1326,6 +1326,28 @@ describe("search bundle", () => {
   });
 });
 
+describe("git client bundle", () => {
+  test("src/git/git.bundle.js is the current build of src/git/client.ts", () => {
+    const root = join(import.meta.dir, "..");
+    const out = join(fixtureDir("git-build"), "git.bundle.js");
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "build",
+        join(root, "src/git/client.ts"),
+        "--minify",
+        "--target=browser",
+        "--format=esm",
+        "--outfile",
+        out,
+      ],
+      { cwd: root, stdout: "ignore", stderr: "pipe" },
+    );
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    expect(readFileSync(out, "utf8")).toBe(readFileSync(join(root, "src/git/git.bundle.js"), "utf8"));
+  });
+});
+
 describe("review bundle", () => {
   test("src/review/review.bundle.js is the current build of src/review/client.ts", () => {
     const root = join(import.meta.dir, "..");
@@ -1360,17 +1382,17 @@ describe("review bundle", () => {
     expect(markdown).toContain('class="min-h-dvh bg-body text-primary serv-review-page"');
     expect(markdown).toContain(`data-serv-root="${dir}"`);
     expect(markdown).toContain(">Copy comments</button>");
-    expect(modules(markdown)).toBe(2);
+    expect(modules(markdown)).toBe(3); // git popover, search, review
 
     const source = await (await respond(dir, "http://localhost/app.ts")).text();
     expect(source).toContain('id="serv-review-bar"');
     expect(source).toContain(`data-serv-root="${dir}"`);
-    expect(modules(source)).toBe(2);
+    expect(modules(source)).toBe(3);
 
     const listing = await (await respond(dir, "http://localhost/")).text();
     expect(listing).toContain('id="serv-review-bar"');
     expect(listing).toContain(`data-serv-root="${dir}"`);
-    expect(modules(listing)).toBe(2);
+    expect(modules(listing)).toBe(3);
 
     const image = await (
       await respond(dir, "http://localhost/pic.png", { "sec-fetch-dest": "document" })
@@ -1378,7 +1400,7 @@ describe("review bundle", () => {
     expect(image).not.toContain('id="serv-review-bar"');
     expect(image).not.toContain('class="min-h-dvh bg-body text-primary serv-review-page"');
     expect(image).not.toContain("data-serv-root");
-    expect(modules(image)).toBe(1);
+    expect(modules(image)).toBe(2); // git popover, search
   });
 
   test("the served root attribute is HTML-escaped", async () => {

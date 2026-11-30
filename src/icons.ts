@@ -10,7 +10,18 @@ function iconMarkup(id: IconId): string {
 
 // Every id `iconIdFor` can return, plus the UI-only glyphs. Building this once
 // makes each rendered row a map lookup instead of a template allocation.
-const UI_IDS: IconId[] = ["file", "file-settings", "folder", "folder-open", "menu", "message", "x"];
+const UI_IDS: IconId[] = [
+  "chevron-down",
+  "file",
+  "file-settings",
+  "folder",
+  "folder-open",
+  "git-branch",
+  "git-pull-request",
+  "menu",
+  "message",
+  "x",
+];
 
 function buildMarkup(): Map<IconId, string> {
   const markup = new Map<IconId, string>();
@@ -57,6 +68,18 @@ export function messageIcon(): string {
 
 export function closeIcon(): string {
   return markupFor("x");
+}
+
+export function chevronIcon(): string {
+  return markupFor("chevron-down");
+}
+
+export function gitBranchIcon(): string {
+  return markupFor("git-branch");
+}
+
+export function gitPullRequestIcon(): string {
+  return markupFor("git-pull-request");
 }
 
 /** Palette rows: a path ends in `/` exactly for a directory. */

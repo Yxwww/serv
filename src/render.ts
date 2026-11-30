@@ -1,11 +1,21 @@
 import { readdirSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { closeIcon, fileIcon, folderIcon, menuIcon, messageIcon } from "./icons";
+import {
+  closeIcon,
+  fileIcon,
+  folderIcon,
+  gitBranchIcon,
+  gitPullRequestIcon,
+  menuIcon,
+  messageIcon,
+} from "./icons";
 import { SPRITE_URL } from "./file-icons";
 import { IMAGE_EXTS } from "./types";
 import { isHiddenPath, rowPath, type Entry as Tag } from "./files";
+import type { GitCard, GitChange } from "./git/repo";
 import { SHOW_HIDDEN_CLASS, SHOW_IGNORED_CLASS, rowHidden } from "./visibility";
 import css from "./styles.css" with { type: "text" };
+import gitScript from "./git/git.bundle.js" with { type: "text" };
 import searchScript from "./search.bundle.js" with { type: "text" };
 import reviewScript from "./review/review.bundle.js" with { type: "text" };
 import { REVIEW_OPEN_CLASS, REVIEW_OPEN_KEY } from "./review/keys";
@@ -242,6 +252,9 @@ const REVIEW_BAR = `<aside class="review-bar" id="serv-review-bar" aria-label="C
 </aside>
 <div class="review-backdrop" data-review-close aria-hidden="true"></div>`;
 
+/** One body-level dialog; the line fills it lazily from the `?git` fragment. */
+const GIT_POPOVER = `<div class="git-popover" id="serv-git-popover" role="dialog" aria-label="Repository details" aria-labelledby="serv-git-card-title" tabindex="-1" hidden><div class="git-popover-arrow" aria-hidden="true"></div><div class="git-popover-body" id="serv-git-popover-body"></div></div>`;
+
 const PALETTE = `<div class="palette" id="serv-palette" hidden>
 <div class="palette-backdrop" data-palette-close></div>
 <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search files">
@@ -268,6 +281,109 @@ export function escapeHtml(s: string): string {
       default: return "&#39;";
     }
   });
+}
+
+/** Compact age for the last commit; the card is read at a glance. */
+export function relativeTime(seconds: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - seconds * 1000) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+function changeLetter(status: string): string {
+  return status === "??" ? "U" : status.charAt(0) || "?";
+}
+
+function changeTitle(status: string): string {
+  switch (status) {
+    case "M": return "Modified";
+    case "A": return "Added";
+    case "D": return "Deleted";
+    case "R": return "Renamed";
+    case "C": return "Copied";
+    case "U": return "Unmerged";
+    case "??": return "Untracked";
+    default: return status;
+  }
+}
+
+function ciLabel(checks: "pass" | "fail" | "pending"): string {
+  return checks === "pass" ? "CI passing" : checks === "fail" ? "CI failing" : "CI pending";
+}
+
+/**
+ * The read-only repo card served as the `?git` fragment. Changed paths come
+ * with their own href from the router (null for a deleted file or one outside
+ * the served root); every other string is escaped here.
+ */
+export function renderGitCard(
+  card: GitCard,
+  changeHref: (change: GitChange) => string | null,
+): string {
+  const name = escapeHtml(basename(card.top) || card.top);
+  const top = escapeHtml(card.top);
+  const branch = escapeHtml(card.branch || "(no branch)");
+  const upstream = card.detached ? null : card.upstream;
+  const refs = upstream
+    ? `<span class="git-arrow" aria-hidden="true">→</span><span class="git-upstream" title="${escapeHtml(upstream)}">${escapeHtml(upstream)}</span>`
+    : "";
+  const ab = upstream
+    ? `<span class="git-ab" title="${card.ahead} ahead, ${card.behind} behind"><span${card.ahead === 0 ? ' class="is-zero"' : ""}>↑${card.ahead}</span><span${card.behind === 0 ? ' class="is-zero"' : ""}>↓${card.behind}</span></span>`
+    : "";
+
+  let commit = "";
+  if (card.commit) {
+    const commitData = card.commit;
+    commit = `<div class="git-commit"><span class="git-commit-sha" title="${escapeHtml(commitData.sha)}">${escapeHtml(commitData.sha.slice(0, 7))}</span><span class="git-commit-subject" title="${escapeHtml(commitData.subject)}">${escapeHtml(commitData.subject)}</span><span class="git-commit-meta">${escapeHtml(relativeTime(commitData.time))} · ${escapeHtml(commitData.author)}</span></div>`;
+  }
+
+  const pr = card.pr;
+  const prRow = pr
+    ? `<div class="git-pr">${gitPullRequestIcon()}<span class="git-pr-number">PR #${pr.number}</span><span class="git-pr-title" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</span>${pr.draft ? '<span class="git-draft">Draft</span>' : ""}${pr.checks ? `<span class="git-ci git-ci-${pr.checks}"><span class="git-ci-dot"></span>${ciLabel(pr.checks)}</span>` : ""}</div>`
+    : '<div class="git-pr git-pr-none">No pull request yet.</div>';
+
+  // A PR URL must be plain HTTPS; anything else gets the compare fallback.
+  const prUrl = pr && pr.url.startsWith("https://") ? pr.url : null;
+  const primary = prUrl
+    ? `<a class="git-primary" href="${escapeHtml(prUrl)}" target="_blank" rel="noopener noreferrer">Open PR <span aria-hidden="true">↗</span></a>`
+    : card.compareUrl
+      ? `<a class="git-primary" href="${escapeHtml(card.compareUrl)}" target="_blank" rel="noopener noreferrer">Create PR <span aria-hidden="true">↗</span></a>`
+      : "";
+
+  let rows = "";
+  for (const change of card.changes) {
+    const letter = changeLetter(change.status);
+    const href = changeHref(change);
+    const path = escapeHtml(change.path);
+    const label = href
+      ? `<a class="git-change-path" href="${escapeHtml(href)}" title="${path}">${path}</a>`
+      : `<span class="git-change-path" title="${path}">${path}</span>`;
+    rows += `<li><span class="git-change-mark git-change-${letter.toLowerCase()}" title="${escapeHtml(changeTitle(change.status))}">${escapeHtml(letter)}</span>${label}</li>`;
+  }
+  const more = card.changesTotal > card.changes.length
+    ? `<div class="git-more">+${card.changesTotal - card.changes.length} more</div>`
+    : "";
+  const changes = card.changesTotal === 0
+    ? '<div class="git-clean"><span class="git-clean-dot"></span>Working tree clean</div>'
+    : `<ul>${rows}</ul>${more}`;
+
+  return `<div class="git-card" data-git-card>
+<div class="git-card-repo">${folderIcon()}<span class="git-card-repo-name" id="serv-git-card-title">${name}</span><span class="git-card-repo-path" title="${top}">${top}</span></div>
+<div class="git-card-main">
+<div class="git-card-top"><span class="git-branch">${gitBranchIcon()}<strong class="git-branch-name" title="${branch}">${branch}</strong>${refs}</span>${ab}</div>
+${commit}
+${prRow}
+<div class="git-card-actions">${primary}<button type="button" class="git-copy" data-git-copy="${escapeHtml(card.branch)}">Copy branch</button></div>
+</div>
+<div class="git-changes"><div class="git-changes-head"><span>Changed files</span><span>${card.changesTotal}</span></div>${changes}</div>
+</div>`;
 }
 
 /**
@@ -359,7 +475,7 @@ function pageShell(opts: {
     ? `<div class="nav-backdrop" aria-hidden="true"></div>`
     : "";
   const sidebar = opts.sidebar ?? "";
-  const script = opts.sidebar ? `<script>${SCRIPT}</script>` : "";
+  const script = opts.sidebar ? `<script>${SCRIPT}</script><script type="module">${gitScript}</script>` : "";
   const bodyScript = opts.bodyScript ? `<script>${opts.bodyScript}</script>` : "";
   const fullPath = "/" + opts.crumbs.slice(1).map((c) => c.label).join("/");
   const classes = [DEFAULT_CLASSES, opts.htmlClass].filter(Boolean).join(" ");
@@ -395,6 +511,7 @@ ${raw}
 </div>
 ${backdrop}
 ${review ? REVIEW_BAR : ""}
+${opts.sidebar ? GIT_POPOVER : ""}
 ${PALETTE}
 ${script}${bodyScript}<script type="module">${searchScript}</script>${review ? `<script type="module">${reviewScript}</script>` : ""}
 </body>

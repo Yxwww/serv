@@ -3,6 +3,7 @@ import { paletteIcon } from "./icons";
 import type { Entry as FileEntry, FileList } from "./files";
 import { FILE_LIMIT, SHOW_HIDDEN_CLASS, SHOW_IGNORED_CLASS, rowHidden } from "./visibility";
 import { isEditable, resultHref } from "./browser";
+import { GIT_CLOSE_EVENT } from "./git/keys";
 
 // ---------------------------------------------------------------------------
 // Pure helpers, exported so tests can prove names stay data.
@@ -367,12 +368,17 @@ export function initSearch(doc: Document): void {
         : '[data-md-link="source"]',
     );
   const navOpen = (): boolean => doc.body.classList.contains("nav-open");
+  const gitPopoverOpen = (): boolean => {
+    const popover = doc.getElementById("serv-git-popover");
+    return popover !== null && !popover.hidden;
+  };
   const step = (direction: "prev" | "next"): void => {
     doc.querySelector<HTMLElement>(`.image-step[rel="${direction}"]`)?.click();
   };
 
   const bindings: Binding[] = [
     { key: "escape", allowInEditable: true, when: isPaletteOpen, run: close },
+    { key: "escape", allowInEditable: true, when: gitPopoverOpen, run: () => doc.dispatchEvent(new Event(GIT_CLOSE_EVENT)) },
     { key: "escape", when: navOpen, run: () => (doc.querySelector(".nav-close") as HTMLElement | null)?.click() },
     { key: "/", shift: "any", when: () => !isPaletteOpen(), run: open },
     { key: "k", mod: true, allowInEditable: true, when: () => !isPaletteOpen(), run: open },
