@@ -10,7 +10,7 @@ import {
   isRepoDir,
   parsePr,
   parseStatusV2,
-} from "./git";
+} from "./repo";
 
 const tmp = mkdtempSync(join(tmpdir(), "serv-git-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -276,7 +276,7 @@ describe("hard timeout", () => {
     chmodSync(fakeGit, 0o755);
 
     const dir = fixtureDir("timeout-dir");
-    const modulePath = JSON.stringify(join(import.meta.dir, "git.ts"));
+    const modulePath = JSON.stringify(join(import.meta.dir, "repo.ts"));
     const script = `import { gitLine } from ${modulePath};
 const start = Date.now();
 const [a, b] = await Promise.all([gitLine(${JSON.stringify(dir)}), gitLine(${JSON.stringify(dir)})]);
@@ -367,7 +367,7 @@ describe("gitCard", () => {
     commitAll(github);
     gitAt(github, "remote", "add", "origin", "git@github.com:acme/serv.git");
 
-    const gitModule = JSON.stringify(join(import.meta.dir, "git.ts"));
+    const gitModule = JSON.stringify(join(import.meta.dir, "repo.ts"));
     const probe = (repo: string): { webUrl: string | null; pr: unknown } => {
       const script = `import { gitCard } from ${gitModule};\nconst card = await gitCard(${JSON.stringify(repo)});\nconsole.log(JSON.stringify({ webUrl: card?.webUrl ?? null, pr: card?.pr ?? null }));`;
       const run = Bun.spawnSync([process.execPath, "-e", script], {

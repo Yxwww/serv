@@ -12,10 +12,10 @@ import {
 import { SPRITE_URL } from "./file-icons";
 import { IMAGE_EXTS } from "./types";
 import { isHiddenPath, rowPath, type Entry as Tag } from "./files";
-import type { GitCard, GitChange } from "./git";
+import type { GitCard, GitChange } from "./git/repo";
 import { SHOW_HIDDEN_CLASS, SHOW_IGNORED_CLASS, rowHidden } from "./visibility";
 import css from "./styles.css" with { type: "text" };
-import gitScript from "./git-client.bundle.js" with { type: "text" };
+import gitScript from "./git/git.bundle.js" with { type: "text" };
 import searchScript from "./search.bundle.js" with { type: "text" };
 import reviewScript from "./review/review.bundle.js" with { type: "text" };
 import { REVIEW_OPEN_CLASS, REVIEW_OPEN_KEY } from "./review/keys";

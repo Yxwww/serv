@@ -19,5 +19,5 @@ The sidebar tree shows folders but not their git state. Prototyping chose "line 
 
 ## Impact
 
-- Code: new `src/git.ts`, plus `src/tree.ts`, `src/render.ts`, `src/serve.ts` (`?git`), `src/styles.input.css` and its build, tests.
+- Code: new `src/git/repo.ts`, plus `src/tree.ts`, `src/render.ts`, `src/serve.ts` (`?git`), `src/styles.input.css` and its build, tests.
 - Deps: none. Out of scope: PR status on the tree line, per-file status markers, any write action.

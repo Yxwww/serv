@@ -1327,14 +1327,14 @@ describe("search bundle", () => {
 });
 
 describe("git client bundle", () => {
-  test("src/git-client.bundle.js is the current build of src/git-client.ts", () => {
+  test("src/git/git.bundle.js is the current build of src/git/client.ts", () => {
     const root = join(import.meta.dir, "..");
-    const out = join(fixtureDir("git-client-build"), "git-client.bundle.js");
+    const out = join(fixtureDir("git-build"), "git.bundle.js");
     const run = Bun.spawnSync(
       [
         process.execPath,
         "build",
-        join(root, "src/git-client.ts"),
+        join(root, "src/git/client.ts"),
         "--minify",
         "--target=browser",
         "--format=esm",
@@ -1344,7 +1344,7 @@ describe("git client bundle", () => {
       { cwd: root, stdout: "ignore", stderr: "pipe" },
     );
     expect(run.exitCode, run.stderr.toString()).toBe(0);
-    expect(readFileSync(out, "utf8")).toBe(readFileSync(join(root, "src/git-client.bundle.js"), "utf8"));
+    expect(readFileSync(out, "utf8")).toBe(readFileSync(join(root, "src/git/git.bundle.js"), "utf8"));
   });
 });
 

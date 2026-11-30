@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { initGitPopover } from "./git-client";
+import { initGitPopover } from "./client";
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 

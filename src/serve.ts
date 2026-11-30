@@ -43,7 +43,7 @@ import {
   type TreeLevels,
 } from "./tree";
 import { entriesUnder, rowPath, scanFiles, tagRows, type Entry as Tag, type Row } from "./files";
-import { gitCardResult, type GitChange } from "./git";
+import { gitCardResult, type GitChange } from "./git/repo";
 
 type Input = { kind: "dir" | "file"; root: string; startPath: string };
 

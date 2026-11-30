@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { chevronIcon, closeIcon, fileIcon, folderIcon, folderOpenIcon } from "./icons";
 import { compareEntries, escapeHtml, tagAttrs } from "./render";
 import { repoFor, rowPath, type Entry as Tag, type Row } from "./files";
-import { gitLine, isRepoDir, type GitLine } from "./git";
+import { gitLine, isRepoDir, type GitLine } from "./git/repo";
 
 /** Root-relative directory paths ("": the served root) that have a status line. */
 export type TreeGitLines = Map<string, GitLine>;

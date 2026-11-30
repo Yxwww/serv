@@ -1,5 +1,5 @@
 /**
- * Git repo card popover. Bundled to src/git-client.bundle.js and inlined as a
+ * Git repo card popover. Bundled to src/git/git.bundle.js and inlined as a
  * module on every page with a sidebar. No imports, no runtime dependencies.
  */
 

@@ -1,8 +1,8 @@
 ## 1. Git module
 
-- [x] 1.1 `src/git.ts`: repo detection (`.git` dir/file), `status --porcelain=v2 --branch` parse, 2s timeout.
+- [x] 1.1 `src/git/repo.ts`: repo detection (`.git` dir/file), `status --porcelain=v2 --branch` parse, 2s timeout.
 - [x] 1.2 Card details: last commit, changed files, `gh pr view --json`; every failure omits its field.
-- [x] 1.3 `src/git.test.ts`: clean, dirty, ahead/behind, no upstream, detached, timeout, missing git/gh, hostile names.
+- [x] 1.3 `src/git/repo.test.ts`: clean, dirty, ahead/behind, no upstream, detached, timeout, missing git/gh, hostile names.
 
 ## 2. Tree and brand
 

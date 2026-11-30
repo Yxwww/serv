@@ -2,12 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { respond } from "./serve";
-import { relativeTime, renderGitCard } from "./render";
-import { formatGitLine, runGitJobs } from "./tree";
-import type { GitCard } from "./git";
+import { respond } from "../serve";
+import { relativeTime, renderGitCard } from "../render";
+import { formatGitLine, runGitJobs } from "../tree";
+import type { GitCard } from "./repo";
 
-const tmp = mkdtempSync(join(tmpdir(), "serv-git-ui-test-"));
+const tmp = mkdtempSync(join(tmpdir(), "serv-git-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const gitBin = Bun.which("git");
@@ -246,7 +246,7 @@ describe("?git fragment", () => {
     commitRepo(join(root, "slow"));
     commitRepo(join(root, "fast"));
 
-    const modulePath = JSON.stringify(join(import.meta.dir, "serve.ts"));
+    const modulePath = JSON.stringify(join(import.meta.dir, "../serve.ts"));
     const script = `import { respond } from ${modulePath};
 const start = Date.now();
 const html = await (await respond(${JSON.stringify(root)}, "http://localhost/")).text();
@@ -280,7 +280,7 @@ process.exit(0);`;
     const root = fixtureDir("timeout-card");
     commitRepo(root);
 
-    const modulePath = JSON.stringify(join(import.meta.dir, "serve.ts"));
+    const modulePath = JSON.stringify(join(import.meta.dir, "../serve.ts"));
     const script = `import { respond } from ${modulePath};
 const start = Date.now();
 const res = await respond(${JSON.stringify(root)}, "http://localhost/?git");
@@ -310,7 +310,7 @@ process.exit(0);`;
     const root = fixtureDir("cap-card");
     commitRepo(root);
 
-    const modulePath = JSON.stringify(join(import.meta.dir, "serve.ts"));
+    const modulePath = JSON.stringify(join(import.meta.dir, "../serve.ts"));
     const script = `import { respond } from ${modulePath};
 const res = await respond(${JSON.stringify(root)}, "http://localhost/?git");
 console.log(JSON.stringify({ status: res.status, body: await res.text() }));
