@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { initGitPopover } from "./client";
+import { DRAWER_QUERY, GIT_CLOSE_EVENT } from "./keys";
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
@@ -23,6 +24,7 @@ type FakeElement = {
   removeAttribute(name: string): void;
   getBoundingClientRect(): Rect;
   addEventListener(type: string, fn: (event: any) => void): void;
+  checkVisibility(): boolean;
   focus(): void;
   contains(node: FakeElement): boolean;
   closest(selector: string): FakeElement | null;
@@ -66,6 +68,9 @@ function element(tag = "div"): FakeElement {
       const list = node.listeners.get(type) ?? [];
       list.push(fn);
       node.listeners.set(type, list);
+    },
+    checkVisibility() {
+      return true;
     },
     focus() {
       state.activeElement = node;
@@ -114,7 +119,11 @@ function click(doc: { listeners: Map<string, ((event: any) => void)[]> }, target
 }
 
 function keymapClose(doc: { listeners: Map<string, ((event: any) => void)[]> }): void {
-  for (const fn of doc.listeners.get("serv:git-close") ?? []) fn({});
+  for (const fn of doc.listeners.get(GIT_CLOSE_EVENT) ?? []) fn({});
+}
+
+function fire(node: FakeElement, type: string, target: FakeElement): void {
+  for (const fn of node.listeners.get(type) ?? []) fn({ target });
 }
 
 function fakeDocument() {
@@ -146,11 +155,25 @@ function fakeDocument() {
     ["serv-tree", sidebar],
   ]);
   const listeners = new Map<string, ((event: any) => void)[]>();
+  let mediaMatches = true;
+  const mediaListeners: ((event: any) => void)[] = [];
+  const media = {
+    get matches() {
+      return mediaMatches;
+    },
+    addEventListener(_type: string, fn: (event: any) => void) {
+      mediaListeners.push(fn);
+    },
+  };
   const doc = {
     defaultView: {
       innerWidth: 1280,
       innerHeight: 800,
       addEventListener() {},
+      matchMedia(query: string) {
+        expect(query).toBe(DRAWER_QUERY);
+        return media;
+      },
     },
     getElementById: (id: string) => byId.get(id) ?? null,
     querySelector: (selector: string) => (selector === ".tree.sidebar-scroll" ? tree : null),
@@ -168,6 +191,10 @@ function fakeDocument() {
     one,
     two,
     main,
+    setMatches(next: boolean) {
+      mediaMatches = next;
+      for (const fn of mediaListeners) fn({ matches: next });
+    },
     active: () => state.activeElement,
   };
 }
@@ -177,9 +204,19 @@ async function flush(): Promise<void> {
 }
 
 const savedFetch = globalThis.fetch;
+const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 afterEach(() => {
   globalThis.fetch = savedFetch;
+  if (savedNavigator) Object.defineProperty(globalThis, "navigator", savedNavigator);
+  else delete (globalThis as { navigator?: Navigator }).navigator;
 });
+
+function stubClipboard(writeText: (text: string) => Promise<void>): void {
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { clipboard: { writeText } },
+  });
+}
 
 function stubFetch(): void {
   globalThis.fetch = ((url: string) =>
@@ -230,6 +267,56 @@ describe("git popover client", () => {
     click(fake.doc as unknown as { listeners: Map<string, ((event: any) => void)[]> }, fake.one);
     await flush();
     click(fake.doc as unknown as { listeners: Map<string, ((event: any) => void)[]> }, fake.main);
+    expect(fake.popover.hidden).toBe(true);
+    expect(fake.active()).not.toBe(fake.one);
+  });
+
+  test("Copy branch writes the exact branch and shows Copied", async () => {
+    const fake = fakeDocument();
+    initGitPopover(fake.doc);
+    stubFetch();
+    let copied: string | undefined;
+    stubClipboard((text) => {
+      copied = text;
+      return Promise.resolve();
+    });
+
+    const copy = element("button");
+    copy.attrs.set("data-git-copy", "feat/git-info");
+    copy.textContent = "Copy branch";
+    fake.body.append(copy);
+    fire(fake.body, "click", copy);
+    await flush();
+
+    expect(copied).toBe("feat/git-info");
+    expect(copy.textContent).toBe("Copied");
+  });
+
+  test("crossing the drawer breakpoint closes without returning focus", async () => {
+    const fake = fakeDocument();
+    initGitPopover(fake.doc);
+    stubFetch();
+
+    click(fake.doc as unknown as { listeners: Map<string, ((event: any) => void)[]> }, fake.one);
+    await flush();
+    expect(fake.popover.hidden).toBe(false);
+
+    fake.setMatches(false);
+    expect(fake.popover.hidden).toBe(true);
+    expect(fake.one.getAttribute("aria-expanded")).toBe("false");
+    expect(fake.active()).not.toBe(fake.one);
+  });
+
+  test("does not focus a trigger that is no longer visible", async () => {
+    const fake = fakeDocument();
+    initGitPopover(fake.doc);
+    stubFetch();
+
+    click(fake.doc as unknown as { listeners: Map<string, ((event: any) => void)[]> }, fake.one);
+    await flush();
+    fake.one.checkVisibility = () => false;
+    keymapClose(fake.doc as unknown as { listeners: Map<string, ((event: any) => void)[]> });
+
     expect(fake.popover.hidden).toBe(true);
     expect(fake.active()).not.toBe(fake.one);
   });

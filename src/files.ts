@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { FILE_LIMIT } from "./visibility";
+import { repoFor, type Repo } from "./git/repo";
 
 /** A root scan is two ripgrep passes; a burst of pages should reuse one. */
 const CACHE_TTL_MS = 30_000;
@@ -65,31 +66,6 @@ export type Row = { path: string };
 /** Root-relative path of a row: `rel/name`, with a trailing slash for a directory. */
 export function rowPath(rel: string, name: string, dir = false): string {
   return `${rel ? rel + "/" : ""}${name}${dir ? "/" : ""}`;
-}
-
-type Repo = { git: string; top: string };
-const repoCache = new Map<string, Repo | null>();
-
-export async function repoFor(root: string): Promise<Repo | null> {
-  const git = Bun.which("git");
-  if (!git) return null;
-  const cached = repoCache.get(root);
-  if (cached !== undefined) return cached;
-
-  let repo: Repo | null = null;
-  try {
-    const proc = Bun.spawn([git, "-C", root, "rev-parse", "--show-toplevel"], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const top = (await new Response(proc.stdout).text()).trim();
-    const code = await proc.exited;
-    if (code === 0 && top) repo = { git, top: resolve(top) };
-  } catch {
-    repo = null;
-  }
-  repoCache.set(root, repo);
-  return repo;
 }
 
 function inside(root: string, path: string): boolean {

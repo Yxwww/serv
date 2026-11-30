@@ -1,12 +1,22 @@
 /**
  * Git repo card popover. Bundled to src/git/git.bundle.js and inlined as a
- * module on every page with a sidebar. No imports, no runtime dependencies.
+ * module on every page with a sidebar. Same-origin only; no dependencies.
  */
 
+import { resultHref } from "../browser";
+import { DRAWER_QUERY, GIT_CLOSE_EVENT } from "./keys";
+
 function gitUrl(path: string): string {
-  const parts = path ? path.split("/") : [];
-  const url = "/" + parts.map((part) => encodeURIComponent(part)).join("/");
-  return (url === "/" ? url : url + "/") + "?git";
+  return resultHref(path ? path + "/" : "/") + "?git";
+}
+
+/** Sidebar visitors can be hidden by the drawer; do not focus them. */
+function canFocus(el: HTMLElement): boolean {
+  if (!el.isConnected) return false;
+  const check = (el as HTMLElement & {
+    checkVisibility?: (options?: { visibilityProperty?: boolean }) => boolean;
+  }).checkVisibility;
+  return typeof check !== "function" || check.call(el, { visibilityProperty: true });
 }
 
 function closest(target: EventTarget | null, selector: string): HTMLElement | null {
@@ -110,7 +120,7 @@ export function initGitPopover(doc: Document): void {
     shell.style.top = "";
     shell.style.width = "";
     panel.innerHTML = "";
-    if (returnFocus && line && line.isConnected) line.focus();
+    if (returnFocus && line && canFocus(line)) line.focus();
   }
 
   doc.addEventListener("click", (event) => {
@@ -125,7 +135,7 @@ export function initGitPopover(doc: Document): void {
     if (openPath !== null && target && !shell.contains(target as Node)) close(false);
   });
 
-  doc.addEventListener("serv:git-close", () => close(true));
+  doc.addEventListener(GIT_CLOSE_EVENT, () => close(true));
 
   panel.addEventListener("click", (event) => {
     const copy = closest(event.target, "[data-git-copy]");
@@ -144,6 +154,18 @@ export function initGitPopover(doc: Document): void {
 
   view?.addEventListener("resize", position);
   doc.querySelector(".tree.sidebar-scroll")?.addEventListener("scroll", position, { passive: true });
+
+  // Crossing the drawer breakpoint re-lays-out the anchor; close instead of
+  // stranding the card. No focus return: the trigger may now be hidden.
+  const wide = typeof view?.matchMedia === "function" ? view.matchMedia(DRAWER_QUERY) : null;
+  if (wide) {
+    let matches = wide.matches;
+    wide.addEventListener("change", () => {
+      if (wide.matches === matches) return;
+      matches = wide.matches;
+      close(false);
+    });
+  }
 }
 
 if (typeof document !== "undefined") initGitPopover(document);

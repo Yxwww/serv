@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { respond } from "../serve";
@@ -70,6 +70,19 @@ describe("git job pool", () => {
     await runGitJobs(jobs, () => started > 0);
     expect(started).toBe(1);
   });
+
+  test("never runs more than eight jobs at once", async () => {
+    let running = 0;
+    let peak = 0;
+    const jobs = Array.from({ length: 20 }, () => async () => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      running--;
+    });
+    await runGitJobs(jobs);
+    expect(peak).toBe(8);
+  });
 });
 
 describe("card helpers", () => {
@@ -99,7 +112,6 @@ describe("card helpers", () => {
       commit: null,
       changes: [],
       changesTotal: 0,
-      webUrl: null,
       compareUrl: "https://github.com/acme/serv/compare/main?expand=1",
       pr: { number: 1, title: "Bad URL", url: "javascript:alert(1)", draft: false, checks: null },
     };
@@ -107,6 +119,104 @@ describe("card helpers", () => {
     expect(html).not.toContain("javascript:");
     expect(html).toContain("Create PR");
     expect(html).toContain('href="https://github.com/acme/serv/compare/main?expand=1"');
+  });
+
+  test("renders upstream, divergence, a Draft PR with CI, and an untracked file", () => {
+    const card: GitCard = {
+      branch: "feat/git-info",
+      detached: false,
+      dirty: 1,
+      ahead: 2,
+      behind: 1,
+      upstream: "origin/feat/git-info",
+      top: "/tmp/serv",
+      commit: { sha: "abcdef1234567890", subject: "Add git info", author: "serv", time: 1_700_000_000 },
+      changes: [{ status: "??", path: "new file.txt" }],
+      changesTotal: 1,
+      compareUrl: null,
+      pr: {
+        number: 12,
+        title: "Git info in serv",
+        url: "https://github.com/acme/serv/pull/12",
+        draft: true,
+        checks: "pass",
+      },
+    };
+    const html = renderGitCard(card, () => "/new%20file.txt");
+
+    expect(html).toContain('class="git-arrow" aria-hidden="true">→</span>');
+    expect(html).toContain('class="git-upstream" title="origin/feat/git-info">origin/feat/git-info</span>');
+    expect(html).toContain('title="2 ahead, 1 behind"');
+    expect(html).toContain("↑2");
+    expect(html).toContain("↓1");
+    expect(html).toContain("PR #12");
+    expect(html).toContain("Git info in serv");
+    expect(html).toContain(">Draft</span>");
+    expect(html).toContain("CI passing");
+    expect(html).toContain('href="https://github.com/acme/serv/pull/12" target="_blank" rel="noopener noreferrer"');
+
+    // Untracked files read as U, with the full title.
+    expect(html).toContain('class="git-change-mark git-change-u" title="Untracked">U</span>');
+    expect(html).toContain('href="/new%20file.txt"');
+
+    // The failing label is distinct from the passing one.
+    const failing = renderGitCard(
+      { ...card, pr: { ...card.pr!, checks: "fail" } },
+      () => null,
+    );
+    expect(failing).toContain("CI failing");
+    expect(failing).not.toContain("CI passing");
+  });
+
+  test.skipIf(!gitBin)("a 320-repo sidebar converges and a settled render spawns nothing", () => {
+    const bin = fixtureDir("fake-git-cache");
+    const countFile = join(bin, "count");
+    const fakeGit = join(bin, "git");
+    writeFileSync(
+      fakeGit,
+      `#!/bin/sh\ncase "$*" in\n  *"status --porcelain=v2 --branch -z"*)\n    printf x >> '${countFile}'\n    printf '# branch.head main\\0'\n    exit 0 ;;\nesac\nexit 1\n`,
+    );
+    chmodSync(fakeGit, 0o755);
+
+    const root = fixtureDir("cache-320");
+    // 299 repo rows plus the nested folder fill the root's 300-row cap; the
+    // nested level adds 21 more, so 320 repo lines render in one sidebar.
+    mkdirSync(join(root, "a-nested"));
+    for (let i = 0; i < 299; i++) mkdirSync(join(root, `r${String(i).padStart(3, "0")}`, ".git"), { recursive: true });
+    for (let i = 0; i < 21; i++) mkdirSync(join(root, "a-nested", `n${String(i).padStart(2, "0")}`, ".git"), { recursive: true });
+
+    const modulePath = JSON.stringify(join(import.meta.dir, "..", "serve.ts"));
+    const script = `import { respond } from ${modulePath};
+import { readFileSync } from "node:fs";
+const counter = () => { try { return readFileSync(${JSON.stringify(countFile)}, "utf8").length; } catch { return 0; } };
+const lines = (html) => (html.match(/data-git-path=/g) || []).length;
+const render = async () => {
+  const before = counter();
+  const html = await (await respond(${JSON.stringify(root)}, "http://localhost/a-nested/")).text();
+  return { lines: lines(html), spawns: counter() - before };
+};
+let result = { lines: 0, spawns: 1 };
+let renders = 0;
+while (renders < 20 && result.spawns !== 0) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  result = await render();
+  renders++;
+}
+// Let the last render's in-flight jobs settle, then demand a warm render.
+await new Promise((resolve) => setTimeout(resolve, 200));
+const settled = await render();
+console.log(JSON.stringify({ renders, lines: settled.lines, spawns: settled.spawns }));
+process.exit(0);`;
+    const run = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const result = JSON.parse(run.stdout.toString()) as { renders: number; lines: number; spawns: number };
+    expect(result.lines).toBe(320);
+    expect(result.spawns).toBe(0);
+    expect(result.renders).toBeLessThan(20);
   });
 });
 

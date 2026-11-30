@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /** Status lines shown for a repo folder, and the full popover payload. */
 
@@ -27,7 +27,6 @@ export type GitCard = GitLine & {
   commit: GitCommit | null;
   changes: GitChange[];
   changesTotal: number;
-  webUrl: string | null;
   compareUrl: string | null;
   pr: GitPr | null;
 };
@@ -36,8 +35,12 @@ export const CHANGE_LIMIT = 50;
 
 const SPAWN_TIMEOUT_MS = 2_000;
 const LINE_TTL_MS = 15_000;
-const MAX_LINE_CACHE = 100;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
+
+// The tree module raises this to 2× MAX_TREE_ENTRIES: one sidebar plus the
+// expanded ancestors must fit, or a large folder can never warm up.
+const DEFAULT_LINE_CACHE = 100;
+let lineCacheLimit = DEFAULT_LINE_CACHE;
 
 type SpawnResult = { code: number; out: string } | null;
 type RunStats = { timedOut?: boolean; overflowed?: boolean };
@@ -176,6 +179,40 @@ export function isRepoDir(dir: string): boolean {
   return existsSync(join(dir, ".git"));
 }
 
+export type Repo = { git: string; top: string };
+
+const repoCache = new Map<string, Repo | null>();
+const repoInflight = new Map<string, Promise<Repo | null>>();
+
+async function readRepo(root: string): Promise<Repo | null> {
+  const git = Bun.which("git");
+  if (!git) return null;
+  const result = await run([git, "-C", root, "rev-parse", "--show-toplevel"]);
+  if (!result || result.code !== 0) return null;
+  const top = result.out.trim();
+  return top ? { git, top: resolve(top) } : null;
+}
+
+/** One rev-parse per root, with the hard 2s cap and one cold spawn per root. */
+export function repoFor(root: string): Promise<Repo | null> {
+  const cached = repoCache.get(root);
+  if (cached !== undefined) return Promise.resolve(cached);
+  const pending = repoInflight.get(root);
+  if (pending) return pending;
+
+  const promise = readRepo(root)
+    .catch(() => null)
+    .then((repo) => {
+      repoCache.set(root, repo);
+      return repo;
+    })
+    .finally(() => {
+      repoInflight.delete(root);
+    });
+  repoInflight.set(root, promise);
+  return promise;
+}
+
 // One page render may ask for the same folder's line twice; a short cache
 // keeps that to one spawn without hiding a change for long.
 const lineCache = new Map<string, { at: number; value: GitLine | null }>();
@@ -202,11 +239,17 @@ export async function gitLine(dir: string): Promise<GitLine | null> {
   return promise;
 }
 
-function pruneLineCache(now: number): void {
+/** Raise the bound when the tree knows its row cap; expires entries first. */
+export function setLineCacheLimit(limit: number): void {
+  lineCacheLimit = Math.max(1, Math.floor(limit));
+  pruneLineCache(Date.now(), 0);
+}
+
+function pruneLineCache(now: number, reserve = 1): void {
   for (const [key, entry] of lineCache) {
     if (now - entry.at >= LINE_TTL_MS) lineCache.delete(key);
   }
-  while (lineCache.size >= MAX_LINE_CACHE) {
+  while (lineCache.size > lineCacheLimit - reserve) {
     const oldest = lineCache.keys().next().value;
     if (oldest === undefined) break;
     lineCache.delete(oldest);
@@ -289,7 +332,6 @@ export async function gitCardResult(dir: string): Promise<GitCardResult> {
       commit: parseCommit(log),
       changes: parsed.changes,
       changesTotal: parsed.total,
-      webUrl,
       compareUrl,
       pr,
     },

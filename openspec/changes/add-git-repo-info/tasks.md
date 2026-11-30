@@ -1,7 +1,7 @@
 ## 1. Git module
 
 - [x] 1.1 `src/git/repo.ts`: repo detection (`.git` dir/file), `status --porcelain=v2 --branch` parse, 2s timeout.
-- [x] 1.2 Card details: last commit, changed files, `gh pr view --json`; every failure omits its field.
+- [x] 1.2 Card details: last commit, changed files, `gh pr view --json`; log/remote/gh failures omit their field, but a status timeout or output over the cap returns 504 for the whole card.
 - [x] 1.3 `src/git/repo.test.ts`: clean, dirty, ahead/behind, no upstream, detached, timeout, missing git/gh, hostile names.
 
 ## 2. Tree and brand

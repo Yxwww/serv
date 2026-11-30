@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   isRepoDir,
   parsePr,
   parseStatusV2,
+  repoFor,
 } from "./repo";
 
 const tmp = mkdtempSync(join(tmpdir(), "serv-git-test-"));
@@ -75,6 +76,13 @@ describe("parseStatusV2", () => {
       { status: "??", path: "untracked.txt" },
     ]);
     expect(parsed.total).toBe(5);
+  });
+
+  test("the worktree side wins when both index and worktree changed", () => {
+    const parsed = parseStatusV2(
+      ["# branch.head main", "1 AM N... 100644 100644 100644 1111111 2222222 both.txt"].join("\0") + "\0",
+    );
+    expect(parsed.changes).toEqual([{ status: "M", path: "both.txt" }]);
   });
 
   test("uses the short oid when detached", () => {
@@ -160,6 +168,19 @@ describe("parsePr", () => {
       }),
     );
     expect(pending?.checks).toBe("pending");
+
+    // A running check outranks an already-successful one.
+    const mixed = parsePr(
+      JSON.stringify({
+        ...base,
+        isDraft: false,
+        statusCheckRollup: [
+          { __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" },
+          { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: null },
+        ],
+      }),
+    );
+    expect(mixed?.checks).toBe("pending");
 
     const empty = parsePr(JSON.stringify({ ...base, isDraft: false, statusCheckRollup: [] }));
     expect(empty?.checks).toBeNull();
@@ -267,12 +288,22 @@ describe("gitLine", () => {
   });
 });
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe("hard timeout", () => {
-  test.skipIf(!gitBin)("kills a git whose grandchild holds stdout, and clears the inflight", () => {
+  test.skipIf(!gitBin)("kills the process group and clears the inflight", async () => {
     // Bun.which caches PATH at startup, so run the probe in a child.
     const bin = fixtureDir("fake-git-timeout");
+    const pidFile = join(bin, "pids");
     const fakeGit = join(bin, "git");
-    writeFileSync(fakeGit, "#!/bin/sh\nsleep 6 &\nwait\n");
+    writeFileSync(fakeGit, `#!/bin/sh\necho $$ > '${pidFile}'\nsleep 6 &\necho $! >> '${pidFile}'\nwait\n`);
     chmodSync(fakeGit, 0o755);
 
     const dir = fixtureDir("timeout-dir");
@@ -292,6 +323,40 @@ process.exit(0);`;
     expect(result.a).toBeNull();
     expect(result.b).toBeNull();
     expect(result.elapsed).toBeLessThan(2_600);
+
+    const [shellPid, sleepPid] = readFileSync(pidFile, "utf8").trim().split(/\s+/).map(Number);
+    for (let i = 0; i < 40 && (alive(shellPid!) || alive(sleepPid!)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(alive(shellPid!)).toBe(false);
+    expect(alive(sleepPid!)).toBe(false);
+  });
+
+  test.skipIf(!gitBin)("repoFor caps a hung rev-parse and shares one cold spawn", () => {
+    const bin = fixtureDir("fake-repo-timeout");
+    const countFile = join(bin, "count");
+    const fakeGit = join(bin, "git");
+    writeFileSync(fakeGit, `#!/bin/sh\necho x >> '${countFile}'\nsleep 6\n`);
+    chmodSync(fakeGit, 0o755);
+
+    const dir = fixtureDir("repo-timeout-dir");
+    const modulePath = JSON.stringify(join(import.meta.dir, "repo.ts"));
+    const script = `import { repoFor } from ${modulePath};
+const start = Date.now();
+const [a, b] = await Promise.all([repoFor(${JSON.stringify(dir)}), repoFor(${JSON.stringify(dir)})]);
+console.log(JSON.stringify({ a, b, elapsed: Date.now() - start }));
+process.exit(0);`;
+    const run = Bun.spawnSync([process.execPath, "-e", script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const result = JSON.parse(run.stdout.toString()) as { a: unknown; b: unknown; elapsed: number };
+    expect(result.a).toBeNull();
+    expect(result.b).toBeNull();
+    expect(result.elapsed).toBeLessThan(2_600);
+    expect(readFileSync(countFile, "utf8").trim()).toBe("x");
   });
 });
 
@@ -328,7 +393,7 @@ describe("gitCard", () => {
       author: "serv",
       time: Number(gitAt(dir, "log", "-1", "--format=%ct").trim()),
     });
-    expect(card!.webUrl).toBeNull();
+    expect(card).not.toHaveProperty("webUrl");
     expect(card!.compareUrl).toBeNull();
     expect(card!.pr).toBeNull();
   });
@@ -341,7 +406,7 @@ describe("gitCard", () => {
     gitAt(dir, "remote", "add", "origin", "git@github.com:acme/serv.git");
 
     const card = await gitCard(dir);
-    expect(card?.webUrl).toBe("https://github.com/acme/serv");
+    expect(card).not.toHaveProperty("webUrl");
     expect(card?.compareUrl).toBe("https://github.com/acme/serv/compare/fix/u%231?expand=1");
   });
 
@@ -368,8 +433,8 @@ describe("gitCard", () => {
     gitAt(github, "remote", "add", "origin", "git@github.com:acme/serv.git");
 
     const gitModule = JSON.stringify(join(import.meta.dir, "repo.ts"));
-    const probe = (repo: string): { webUrl: string | null; pr: unknown } => {
-      const script = `import { gitCard } from ${gitModule};\nconst card = await gitCard(${JSON.stringify(repo)});\nconsole.log(JSON.stringify({ webUrl: card?.webUrl ?? null, pr: card?.pr ?? null }));`;
+    const probe = (repo: string): { compareUrl: string | null; pr: unknown } => {
+      const script = `import { gitCard } from ${gitModule};\nconst card = await gitCard(${JSON.stringify(repo)});\nconsole.log(JSON.stringify({ compareUrl: card?.compareUrl ?? null, pr: card?.pr ?? null }));`;
       const run = Bun.spawnSync([process.execPath, "-e", script], {
         env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
         stdout: "pipe",
@@ -379,18 +444,19 @@ describe("gitCard", () => {
       return JSON.parse(run.stdout.toString());
     };
 
-    expect(probe(local)).toEqual({ webUrl: null, pr: null });
+    expect(probe(local)).toEqual({ compareUrl: null, pr: null });
     expect(existsSync(marker)).toBe(false);
 
     const noRemote = fixtureDir("card-noremote");
     initRepo(noRemote);
     writeFileSync(join(noRemote, "a.txt"), "x");
     commitAll(noRemote);
-    expect(probe(noRemote)).toEqual({ webUrl: null, pr: null });
+    expect(probe(noRemote)).toEqual({ compareUrl: null, pr: null });
     expect(existsSync(marker)).toBe(false);
 
     expect(probe(github)).toEqual({
-      webUrl: "https://github.com/acme/serv",
+      compareUrl: "https://github.com/acme/serv/compare/main?expand=1",
+
       pr: {
         number: 3,
         title: "Add git info",
@@ -412,7 +478,6 @@ describe("gitCard", () => {
 
     const card = await gitCard(dir);
     expect(card?.detached).toBe(true);
-    expect(card?.webUrl).toBe("https://github.com/acme/serv");
     expect(card?.compareUrl).toBeNull();
   });
 });

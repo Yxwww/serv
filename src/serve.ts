@@ -458,8 +458,7 @@ async function route(
           const abs = resolve(card.top, change.path);
           if (abs !== rootAbs && !abs.startsWith(prefix)) return null;
           const rel = abs === rootAbs ? "" : abs.slice(prefix.length);
-          if (!rel) return null;
-          return "/" + rel.split("/").map(encodeURIComponent).join("/");
+          return rel ? fileHref(rel) : null;
         };
         return htmlResponse(renderGitCard(card, changeHref), 200, { "cache-control": "no-store" });
       }

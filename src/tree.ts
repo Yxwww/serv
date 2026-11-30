@@ -1,15 +1,19 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { chevronIcon, closeIcon, fileIcon, folderIcon, folderOpenIcon } from "./icons";
 import { compareEntries, escapeHtml, tagAttrs } from "./render";
-import { repoFor, rowPath, type Entry as Tag, type Row } from "./files";
-import { gitLine, isRepoDir, type GitLine } from "./git/repo";
+import { rowPath, type Entry as Tag, type Row } from "./files";
+import { gitLine, isRepoDir, repoFor, setLineCacheLimit, type GitLine } from "./git/repo";
 
 /** Root-relative directory paths ("": the served root) that have a status line. */
 export type TreeGitLines = Map<string, GitLine>;
 
 /** Per-folder cap: one `node_modules` level must not bloat every page. */
 export const MAX_TREE_ENTRIES = 300;
+
+// A sidebar can show one level per ancestor plus the current one; keep two
+// sidebars' worth of status so a large folder converges on the next render.
+setLineCacheLimit(MAX_TREE_ENTRIES * 2);
 
 export type TreeEntry = { name: string; dir: boolean };
 
@@ -175,8 +179,15 @@ export async function collectGitLines(
     }
   }
   if (withRoot) {
+    // Match tagRows' key so the two cold calls share one rev-parse.
+    let realRoot = rootAbs;
+    try {
+      realRoot = realpathSync(rootAbs);
+    } catch {
+      // Keep the lexical root.
+    }
     // rev-parse first: a root outside a repo must not pay for `status`.
-    jobs.push(() => repoFor(rootAbs).then((repo) => {
+    jobs.push(() => repoFor(realRoot).then((repo) => {
       if (!repo) return;
       return gitLine(rootAbs).then((line) => {
         if (line) lines.set("", line);

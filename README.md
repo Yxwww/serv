@@ -135,7 +135,9 @@ in-sync repo says `clean`, a branch without an upstream shows no arrows, and a
 detached HEAD shows its short SHA. The served root gets the same line under the
 sidebar brand when it sits inside a repo. Detection is one `.git` check per
 rendered folder; git runs only for repo rows, with a two-second timeout, and a
-failure simply renders no line. Nothing recurses into collapsed folders.
+failure simply renders no line. A page waits about 400 ms for these lookups, so
+a slow row may be missing from that render and appear on a later one once its
+cached result finishes. Nothing recurses into collapsed folders.
 
 Clicking the line (the folder name still navigates) opens a read-only repo card
 over the content: branch → upstream, ahead/behind, the last commit, the current
@@ -145,8 +147,9 @@ with `GET /folder/?git`, which answers only same-origin requests (a request
 with no `Sec-Fetch-Site`, such as curl, is allowed). When `gh` is installed and
 `origin` is a GitHub remote, that request runs `gh pr view` — the one
 server-side external call — for the PR row; it is skipped without `gh` or for
-any other origin. Arguments are fixed, no browser input becomes a command
-argument, and nothing mutates the repo. Esc or a second click on the line
+any other origin. The compare fallback exists only for a GitHub `origin`; any
+other host gets no Create PR link. Arguments are fixed, no browser input
+becomes a command argument, and nothing mutates the repo. Esc or a second click on the line
 closes the card and returns focus to it; an outside click also closes it.
 
 Without JavaScript the line is still rendered, but it does nothing: the folder
