@@ -160,10 +160,9 @@ const LISTING_SCRIPT = `
   }
   var html = document.documentElement;
   var sizeParam = params ? params.get("size") : null;
-  var size = sizeParam === "s" || sizeParam === "m" || sizeParam === "l" || sizeParam === "xl"
-    ? sizeParam
-    : html.getAttribute("data-thumb") || "s";
-  if (sizeParam === "s" || sizeParam === "m" || sizeParam === "l" || sizeParam === "xl") {
+  var sizeOk = sizeParam === "s" || sizeParam === "m" || sizeParam === "l" || sizeParam === "xl";
+  var size = sizeOk ? sizeParam : html.getAttribute("data-thumb") || "s";
+  if (sizeOk) {
     try { localStorage.setItem("serv-thumb-size", sizeParam); } catch (error) {}
   }
   html.setAttribute("data-thumb", size);
@@ -181,38 +180,25 @@ const LISTING_SCRIPT = `
   for (var i = 0; i < panels.length; i++) {
     panels[i].hidden = panels[i].getAttribute("data-view-panel") !== view;
   }
-  var links = root.querySelectorAll("[data-view-link]");
-  for (var j = 0; j < links.length; j++) {
-    var link = links[j];
-    var target = link.getAttribute("data-view-link");
-    var active = target === view;
-    link.classList.toggle("is-active", active);
-    if (active) link.setAttribute("aria-current", "true");
-    else link.removeAttribute("aria-current");
-    if (params) {
-      var next = new URLSearchParams(params);
-      next.set("view", target);
-      if (showAllOn) next.set("showall", "1");
-      else next.delete("showall");
-      link.href = location.pathname + "?" + next.toString();
+  function syncLinks(links, attr, key, current) {
+    for (var l = 0; l < links.length; l++) {
+      var link = links[l];
+      var target = link.getAttribute(attr);
+      var active = target === current;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+      if (params) {
+        var next = new URLSearchParams(params);
+        next.set(key, target);
+        if (showAllOn) next.set("showall", "1");
+        else next.delete("showall");
+        link.href = location.pathname + "?" + next.toString();
+      }
     }
   }
-  var sizeLinks = root.querySelectorAll("[data-size-link]");
-  for (var k = 0; k < sizeLinks.length; k++) {
-    var sizeLink = sizeLinks[k];
-    var targetSize = sizeLink.getAttribute("data-size-link");
-    var sizeActive = targetSize === size;
-    sizeLink.classList.toggle("is-active", sizeActive);
-    if (sizeActive) sizeLink.setAttribute("aria-current", "true");
-    else sizeLink.removeAttribute("aria-current");
-    if (params) {
-      var sizeNext = new URLSearchParams(params);
-      sizeNext.set("size", targetSize);
-      if (showAllOn) sizeNext.set("showall", "1");
-      else sizeNext.delete("showall");
-      sizeLink.href = location.pathname + "?" + sizeNext.toString();
-    }
-  }
+  syncLinks(root.querySelectorAll("[data-view-link]"), "data-view-link", "view", view);
+  syncLinks(root.querySelectorAll("[data-size-link]"), "data-size-link", "size", size);
 })();
 `;
 
