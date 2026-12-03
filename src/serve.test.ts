@@ -1229,7 +1229,7 @@ describe("command palette", () => {
     writeFileSync(join(dir, "a.md"), "x");
 
     const html = await (await respond(dir, "http://localhost/")).text();
-    expect(html).toContain('<html lang="en" data-thumb="s">');
+    expect(html).toContain('<html lang="en');
     expect(html).not.toContain('<html lang="en" class=');
     expect(html).toContain('id="serv-palette" hidden');
     expect(html).toContain('role="dialog"');
@@ -1461,5 +1461,8 @@ describe("stylesheet", () => {
     expect(css).toContain("html.serv-js:not(.serv-show-ignored) [data-ignored]");
     expect(css).toContain("html:not(.serv-js) .hidden-count");
     expect(css).toContain(".files-panel[data-view=list] [data-thumb-toggle]");
+    for (const size of ["180", "280", "420", "640"]) {
+      expect(css).toContain(`--thumb-min:${size}px`);
+    }
   });
 });

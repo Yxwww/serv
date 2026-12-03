@@ -165,8 +165,9 @@ stays near the 300-entry size. Do not edit the source fixture.
   the glyphs live in the sprite.
 - The listing view persists in `localStorage` under `serv-view`; the two
   visibility choices persist under `serv-show-hidden` and `serv-show-ignored`
-  (`"1"`/`"0"`). Both default hidden. Clear or set them before a screenshot,
-  or the page may show the other view or show rows.
+  (`"1"`/`"0"`); the thumbnail size persists under `serv-thumb-size`
+  (`s`/`m`/`l`/`xl`). Both visibility choices default hidden. Clear or set
+  them before a screenshot, or the page may show the other view or show rows.
 - The scan cache is 30 seconds per root and only `?files` uses it. A test or
   dev loop that creates files and requests `?files` twice within the TTL sees
   the first scan; use a fresh fixture directory.

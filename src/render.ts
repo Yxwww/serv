@@ -163,7 +163,7 @@ const LISTING_SCRIPT = `
   var sizeOk = sizeParam === "s" || sizeParam === "m" || sizeParam === "l" || sizeParam === "xl";
   var size = sizeOk ? sizeParam : html.getAttribute("data-thumb") || "s";
   if (sizeOk) {
-    try { localStorage.setItem("serv-thumb-size", sizeParam); } catch (error) {}
+    try { localStorage.setItem("${THUMB_SIZE_KEY}", sizeParam); } catch (error) {}
   }
   html.setAttribute("data-thumb", size);
   // A bare ?showall is on; ?showall= is not. URLSearchParams cannot tell them apart.
