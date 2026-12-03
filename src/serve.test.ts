@@ -218,6 +218,28 @@ describe("directory listing", () => {
     expect(invalid).toContain('class="view-option is-active" data-view-link="grid"');
   });
 
+  test("thumb size: ?size= sets the root attribute and active option; unknown values fall back to s", async () => {
+    const dir = fixtureDir("sizes");
+    writeFileSync(join(dir, "note.txt"), "x");
+
+    const auto = await (await respond(dir, "http://localhost/")).text();
+    expect(auto).toContain('<html lang="en" data-thumb="s">');
+    expect(auto).toContain('class="view-option is-active" data-size-link="s" href="?size=s" aria-current="true">S</a>');
+    expect(auto).toContain('data-size-link="xl" href="?size=xl">XL</a>');
+    // The default size stays out of the view links.
+    expect(auto).toContain('href="?view=list"');
+
+    const large = await (await respond(dir, "http://localhost/?size=l")).text();
+    expect(large).toContain('<html lang="en" data-thumb="l">');
+    expect(large).toContain('class="view-option is-active" data-size-link="l" href="?size=l" aria-current="true">L</a>');
+    expect(large).toContain('href="?view=list&amp;size=l"');
+    expect(large).toContain('href="?view=grid&amp;size=l"');
+
+    const invalid = await (await respond(dir, "http://localhost/?size=huge")).text();
+    expect(invalid).toContain('<html lang="en" data-thumb="s">');
+    expect(invalid).toContain('class="view-option is-active" data-size-link="s"');
+  });
+
   test("grid cards escape names and encode image links", async () => {
     const dir = fixtureDir("grid-escape");
     mkdirSync(join(dir, "a&b"));
@@ -1207,7 +1229,7 @@ describe("command palette", () => {
     writeFileSync(join(dir, "a.md"), "x");
 
     const html = await (await respond(dir, "http://localhost/")).text();
-    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('<html lang="en" data-thumb="s">');
     expect(html).not.toContain('<html lang="en" class=');
     expect(html).toContain('id="serv-palette" hidden');
     expect(html).toContain('role="dialog"');
@@ -1438,5 +1460,6 @@ describe("stylesheet", () => {
     expect(css).toContain("html:not(.serv-show-hidden) [data-hidden]");
     expect(css).toContain("html.serv-js:not(.serv-show-ignored) [data-ignored]");
     expect(css).toContain("html:not(.serv-js) .hidden-count");
+    expect(css).toContain(".files-panel[data-view=list] [data-thumb-toggle]");
   });
 });

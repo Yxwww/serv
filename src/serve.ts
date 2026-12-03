@@ -29,6 +29,7 @@ import {
   renderNotFound,
   renderSourcePage,
   shownEntries,
+  isThumbSize,
   type ImageLink,
 } from "./render";
 import {
@@ -480,6 +481,8 @@ async function route(
       const readmeText = readmeFile ? await readText(readme) : undefined;
       const requested = url.searchParams.get("view");
       const view = requested === "list" || requested === "grid" ? requested : undefined;
+      const requestedSize = url.searchParams.get("size");
+      const thumbSize = isThumbSize(requestedSize) ? requestedSize : undefined;
       const showAll = showAllEnabled(url);
       const entries = listEntries(target.path);
       // Reuse the listing's read for the current sidebar level, and tag the
@@ -499,6 +502,7 @@ async function route(
           sidebar: renderSidebar(root, target.rel, tags, levels, lines),
           tags,
           view,
+          thumbSize,
           showAll,
           root,
         }),

@@ -1163,12 +1163,31 @@ html.serv-md-source [data-md-panel="rendered"] {
 }
 
 .file-grid {
+  --thumb-min: 180px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--thumb-min), 100%), 1fr));
   gap: 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Size choice lives on <html>, so the pre-paint script can replace it. */
+html[data-thumb="m"] .file-grid {
+  --thumb-min: 280px;
+}
+
+html[data-thumb="l"] .file-grid {
+  --thumb-min: 420px;
+}
+
+html[data-thumb="xl"] .file-grid {
+  --thumb-min: 640px;
+}
+
+/* The control only applies to the grid. */
+.files-panel[data-view="list"] [data-thumb-toggle] {
+  display: none;
 }
 
 .grid-card {
@@ -1283,8 +1302,21 @@ html.serv-md-source [data-md-panel="rendered"] {
     overscroll-behavior: contain;
   }
 
-  .listing-split .file-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  /* The split column is narrower, so each size steps down. */
+  html[data-thumb="s"] .listing-split .file-grid {
+    --thumb-min: 140px;
+  }
+
+  html[data-thumb="m"] .listing-split .file-grid {
+    --thumb-min: 220px;
+  }
+
+  html[data-thumb="l"] .listing-split .file-grid {
+    --thumb-min: 320px;
+  }
+
+  html[data-thumb="xl"] .listing-split .file-grid {
+    --thumb-min: 480px;
   }
 }
 
