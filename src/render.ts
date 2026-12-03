@@ -25,13 +25,21 @@ export const SHOW_HIDDEN_DEFAULT = false;
 export const SHOW_IGNORED_DEFAULT = false;
 /** Saved Markdown panel choice; explicit ?view= wins and is saved too. */
 export const MD_VIEW_KEY = "serv-md-view";
+/** Saved thumbnail size; explicit ?size= wins and is saved too. */
+export const THUMB_SIZE_KEY = "serv-thumb-size";
+export type ThumbSize = "s" | "m" | "l" | "xl";
+export const THUMB_SIZES: readonly ThumbSize[] = ["s", "m", "l", "xl"];
+const THUMB_SIZE_DEFAULT: ThumbSize = "s";
+export function isThumbSize(value: string | null): value is ThumbSize {
+  return value === "s" || value === "m" || value === "l" || value === "xl";
+}
 const DEFAULT_CLASSES = [
   SHOW_HIDDEN_DEFAULT && SHOW_HIDDEN_CLASS,
   SHOW_IGNORED_DEFAULT && SHOW_IGNORED_CLASS,
 ].filter(Boolean).join(" ");
 
 // Runs in <head>, so rows are already hidden or shown on the first paint.
-export const PRE_PAINT = `(function(){var e=document.documentElement;e.classList.add("serv-js");try{var h=localStorage.getItem("${SHOW_HIDDEN_CLASS}");var i=localStorage.getItem("${SHOW_IGNORED_CLASS}");if(h!==null)e.classList.toggle("${SHOW_HIDDEN_CLASS}",h==="1");if(i!==null)e.classList.toggle("${SHOW_IGNORED_CLASS}",i==="1")}catch(_){}try{if(e.classList.contains("serv-md-page")){var p=new URLSearchParams(location.search).get("view");var v=p==="source"||p==="rendered"?p:null;if(!v){var s=localStorage.getItem("${MD_VIEW_KEY}");if(s==="source"||s==="rendered")v=s}if(v){e.classList.toggle("serv-md-source",v==="source");e.classList.toggle("serv-md-rendered",v==="rendered")}}}catch(_){}try{if(localStorage.getItem("${REVIEW_OPEN_KEY}")==="1")e.classList.add("${REVIEW_OPEN_CLASS}")}catch(_){}})()`;
+export const PRE_PAINT = `(function(){var e=document.documentElement;e.classList.add("serv-js");try{var h=localStorage.getItem("${SHOW_HIDDEN_CLASS}");var i=localStorage.getItem("${SHOW_IGNORED_CLASS}");if(h!==null)e.classList.toggle("${SHOW_HIDDEN_CLASS}",h==="1");if(i!==null)e.classList.toggle("${SHOW_IGNORED_CLASS}",i==="1")}catch(_){}try{if(e.classList.contains("serv-md-page")){var p=new URLSearchParams(location.search).get("view");var v=p==="source"||p==="rendered"?p:null;if(!v){var s=localStorage.getItem("${MD_VIEW_KEY}");if(s==="source"||s==="rendered")v=s}if(v){e.classList.toggle("serv-md-source",v==="source");e.classList.toggle("serv-md-rendered",v==="rendered")}}}catch(_){}try{if(localStorage.getItem("${REVIEW_OPEN_KEY}")==="1")e.classList.add("${REVIEW_OPEN_CLASS}")}catch(_){}try{if(e.hasAttribute("data-thumb")){var t=new URLSearchParams(location.search).get("size");if(t!=="s"&&t!=="m"&&t!=="l"&&t!=="xl"){var ts=localStorage.getItem("${THUMB_SIZE_KEY}");if(ts==="s"||ts==="m"||ts==="l"||ts==="xl")e.setAttribute("data-thumb",ts)}}}catch(_){}})()`;
 
 // Inline so a page never asks the server for an icon. The style element keeps
 // the square readable in dark mode when the browser paints a dark tab strip.
@@ -150,6 +158,14 @@ const LISTING_SCRIPT = `
   if (param === "grid" || param === "list") {
     try { localStorage.setItem("serv-view", param); } catch (error) {}
   }
+  var html = document.documentElement;
+  var sizeParam = params ? params.get("size") : null;
+  var sizeOk = sizeParam === "s" || sizeParam === "m" || sizeParam === "l" || sizeParam === "xl";
+  var size = sizeOk ? sizeParam : html.getAttribute("data-thumb") || "s";
+  if (sizeOk) {
+    try { localStorage.setItem("${THUMB_SIZE_KEY}", sizeParam); } catch (error) {}
+  }
+  html.setAttribute("data-thumb", size);
   // A bare ?showall is on; ?showall= is not. URLSearchParams cannot tell them apart.
   var bareShowAll = false;
   var query = location.search.replace(/^\\?/, "");
@@ -164,22 +180,25 @@ const LISTING_SCRIPT = `
   for (var i = 0; i < panels.length; i++) {
     panels[i].hidden = panels[i].getAttribute("data-view-panel") !== view;
   }
-  var links = root.querySelectorAll("[data-view-link]");
-  for (var j = 0; j < links.length; j++) {
-    var link = links[j];
-    var target = link.getAttribute("data-view-link");
-    var active = target === view;
-    link.classList.toggle("is-active", active);
-    if (active) link.setAttribute("aria-current", "true");
-    else link.removeAttribute("aria-current");
-    if (params) {
-      var next = new URLSearchParams(params);
-      next.set("view", target);
-      if (showAllOn) next.set("showall", "1");
-      else next.delete("showall");
-      link.href = location.pathname + "?" + next.toString();
+  function syncLinks(links, attr, key, current) {
+    for (var l = 0; l < links.length; l++) {
+      var link = links[l];
+      var target = link.getAttribute(attr);
+      var active = target === current;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+      if (params) {
+        var next = new URLSearchParams(params);
+        next.set(key, target);
+        if (showAllOn) next.set("showall", "1");
+        else next.delete("showall");
+        link.href = location.pathname + "?" + next.toString();
+      }
     }
   }
+  syncLinks(root.querySelectorAll("[data-view-link]"), "data-view-link", "view", view);
+  syncLinks(root.querySelectorAll("[data-size-link]"), "data-size-link", "size", size);
 })();
 `;
 
@@ -452,6 +471,7 @@ function pageShell(opts: {
   bodyScript?: string;
   headerTools?: string;
   htmlClass?: string;
+  htmlAttrs?: string;
   review?: boolean; // pages where the comment bar is injected
   root?: string; // absolute served root, written into review pages
 }): string {
@@ -481,7 +501,7 @@ function pageShell(opts: {
   const classes = [DEFAULT_CLASSES, opts.htmlClass].filter(Boolean).join(" ");
   const headerTools = opts.headerTools ?? "";
   return `<!doctype html>
-<html lang="en"${classes ? ` class="${classes}"` : ""}>
+<html lang="en"${classes ? ` class="${classes}"` : ""}${opts.htmlAttrs ?? ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -687,16 +707,28 @@ export function renderError(opts: {
   });
 }
 
-function viewHref(view: View, showAll: boolean): string {
-  return `?view=${view}${showAll ? "&amp;showall=1" : ""}`;
+function viewHref(view: View, showAll: boolean, size: ThumbSize): string {
+  return `?view=${view}${size !== THUMB_SIZE_DEFAULT ? `&amp;size=${size}` : ""}${showAll ? "&amp;showall=1" : ""}`;
 }
 
-function viewToggle(active: View, showAll: boolean): string {
+function viewToggle(active: View, showAll: boolean, size: ThumbSize): string {
   const option = (view: View) => {
     const on = view === active;
-    return `<a class="view-option${on ? " is-active" : ""}" data-view-link="${view}" href="${viewHref(view, showAll)}"${on ? ' aria-current="true"' : ""}>${view === "list" ? "List" : "Grid"}</a>`;
+    return `<a class="view-option${on ? " is-active" : ""}" data-view-link="${view}" href="${viewHref(view, showAll, size)}"${on ? ' aria-current="true"' : ""}>${view === "list" ? "List" : "Grid"}</a>`;
   };
   return `<div class="view-toggle" role="group" aria-label="View as">${option("list")}${option("grid")}</div>`;
+}
+
+function sizeHref(size: ThumbSize, showAll: boolean): string {
+  return `?size=${size}${showAll ? "&amp;showall=1" : ""}`;
+}
+
+function thumbToggle(active: ThumbSize, showAll: boolean): string {
+  const option = (size: ThumbSize) => {
+    const on = size === active;
+    return `<a class="view-option${on ? " is-active" : ""}" data-size-link="${size}" href="${sizeHref(size, showAll)}"${on ? ' aria-current="true"' : ""}>${size.toUpperCase()}</a>`;
+  };
+  return `<div class="view-toggle thumb-toggle" role="group" aria-label="Thumbnail size" data-thumb-toggle>${THUMB_SIZES.map(option).join("")}</div>`;
 }
 
 /** The tag attributes shared by listings, grid cards and the sidebar tree. */
@@ -744,10 +776,12 @@ export function renderListing(opts: {
   readmeTruncated?: number;
   sidebar?: string;
   view?: View;
+  thumbSize?: ThumbSize;
   showAll?: boolean;
   root?: string;
 }): string {
   const activeView: View = opts.view ?? "grid";
+  const thumbSize: ThumbSize = opts.thumbSize ?? THUMB_SIZE_DEFAULT;
   const showAll = opts.showAll === true;
   const readmeHref = rawHrefFor(opts.rel ? `${opts.rel}/README.md` : "README.md");
   const tagFor = (entry: Entry): Tag | undefined => {
@@ -788,14 +822,14 @@ ${rows}
   const cards = shown.map((entry) => gridCard(entry, tagFor(entry))).join("\n");
   const more = (view: View) =>
     !showAll && shown.length < opts.entries.length
-      ? `<p class="listing-more-wrap"><a class="listing-more" href="?view=${view}&amp;showall=1">Show all ${opts.entries.length}</a></p>`
+      ? `<p class="listing-more-wrap"><a class="listing-more" href="${viewHref(view, true, thumbSize)}">Show all ${opts.entries.length}</a></p>`
       : "";
   const grid = `<ul class="file-grid" role="list">
 ${cards}
 </ul>${more("grid")}`;
   const list = `${table}${more("list")}`;
 
-  const filesHead = `<div class="panel-head"><h2 class="panel-title">Files <span class="panel-count">${opts.entries.length}</span></h2><div class="panel-tools">${indicator}${viewToggle(activeView, showAll)}</div></div>`;
+  const filesHead = `<div class="panel-head"><h2 class="panel-title">Files <span class="panel-count">${opts.entries.length}</span></h2><div class="panel-tools">${indicator}${thumbToggle(thumbSize, showAll)}${viewToggle(activeView, showAll, thumbSize)}</div></div>`;
   const filesPanel = `<section class="files-panel${opts.hasIndexHtml || opts.readmeHtml ? "" : " files-panel-full"}" data-listing-view data-view="${activeView}">${filesHead}<div class="listing-views">
 <div class="listing-view" data-view-panel="list"${activeView === "grid" ? " hidden" : ""}>${list}</div>
 <div class="listing-view" data-view-panel="grid"${activeView === "list" ? " hidden" : ""}>${grid}</div>
@@ -827,6 +861,7 @@ ${cards}
     bodyScript: opts.entries.length ? LISTING_SCRIPT : undefined,
     review: true,
     root: opts.root,
+    htmlAttrs: ` data-thumb="${thumbSize}"`,
   });
 }
 

@@ -185,7 +185,8 @@ views stop at 300 rows with a "Show all" link. `?showall=1`, `?showall=true`,
 or a bare `?showall` lifts the cap; `0`, `false`, and an empty value do not.
 The cap counts tagged rows too: the server cannot see a browser's hide/show
 choices, so a page may show fewer than 300 visible rows until "Show all" is
-used.
+used. The S / M / L / XL control sets the grid thumbnail size (`?size=s`,
+`m`, `l`, or `xl`); the last choice is remembered in localStorage.
 
 A folder with a `README.md` stacks the README and files by default. Once the
 content area reaches 58rem it becomes a 2:1 row, and the files panel turns

@@ -581,4 +581,22 @@ describe("pre-paint", () => {
     expect(other.classList.contains("serv-md-source")).toBe(false);
     expect(other.classList.contains("serv-js")).toBe(true);
   });
+
+  test("restores the saved thumbnail size before paint; an explicit ?size= wins", () => {
+    const run = (stored: Record<string, string>, search: string, server: string) => {
+      const html = element("html");
+      html.setAttribute("data-thumb", server);
+      const storage = { getItem: (key: string) => stored[key] ?? null };
+      new Function("document", "localStorage", "location", PRE_PAINT)(
+        { documentElement: html },
+        storage,
+        { search },
+      );
+      return html.getAttribute("data-thumb");
+    };
+
+    expect(run({ "serv-thumb-size": "l" }, "", "s")).toBe("l");
+    expect(run({ "serv-thumb-size": "l" }, "?size=m", "m")).toBe("m");
+    expect(run({ "serv-thumb-size": "xl" }, "?size=huge", "s")).toBe("xl");
+  });
 });
