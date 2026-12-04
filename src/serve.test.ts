@@ -1496,6 +1496,28 @@ describe("git client bundle", () => {
   });
 });
 
+describe("actions bundle", () => {
+  test("src/actions/actions.bundle.js is the current build of src/actions/client.ts", () => {
+    const root = join(import.meta.dir, "..");
+    const out = join(fixtureDir("actions-build"), "actions.bundle.js");
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "build",
+        join(root, "src/actions/client.ts"),
+        "--minify",
+        "--target=browser",
+        "--format=esm",
+        "--outfile",
+        out,
+      ],
+      { cwd: root, stdout: "ignore", stderr: "pipe" },
+    );
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    expect(readFileSync(out, "utf8")).toBe(readFileSync(join(root, "src/actions/actions.bundle.js"), "utf8"));
+  });
+});
+
 describe("review bundle", () => {
   test("src/review/review.bundle.js is the current build of src/review/client.ts", () => {
     const root = join(import.meta.dir, "..");

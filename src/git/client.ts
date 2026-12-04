@@ -4,24 +4,11 @@
  */
 
 import { resultHref } from "../browser";
+import { canFocus, closest } from "../dom";
 import { DRAWER_QUERY, GIT_CLOSE_EVENT } from "./keys";
 
 function gitUrl(path: string): string {
   return resultHref(path ? path + "/" : "/") + "?git";
-}
-
-/** Sidebar visitors can be hidden by the drawer; do not focus them. */
-function canFocus(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  const check = (el as HTMLElement & {
-    checkVisibility?: (options?: { visibilityProperty?: boolean }) => boolean;
-  }).checkVisibility;
-  return typeof check !== "function" || check.call(el, { visibilityProperty: true });
-}
-
-function closest(target: EventTarget | null, selector: string): HTMLElement | null {
-  if (!target || typeof (target as Element).closest !== "function") return null;
-  return (target as Element).closest(selector) as HTMLElement | null;
 }
 
 export function initGitPopover(doc: Document): void {

@@ -4,6 +4,7 @@
  */
 
 import { resultHref } from "../browser";
+import { canFocus, closest } from "../dom";
 import { GIT_CLOSE_EVENT } from "../git/keys";
 
 const MENU_ID = "serv-row-menu";
@@ -11,22 +12,8 @@ const ITEM_SELECTOR = '[role="menuitem"]';
 /** Feedback stays up long enough to read, then the menu closes. */
 const FEEDBACK_MS = 900;
 
-function closest(target: EventTarget | null, selector: string): HTMLElement | null {
-  if (!target || typeof (target as Element).closest !== "function") return null;
-  return (target as Element).closest(selector) as HTMLElement | null;
-}
-
 function currentNavigator(doc: Document): Navigator | null {
   return doc.defaultView?.navigator ?? (typeof navigator === "undefined" ? null : navigator);
-}
-
-/** Sidebar visitors can be hidden by the drawer; do not focus them. */
-function canFocus(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  const check = (el as HTMLElement & {
-    checkVisibility?: (options?: { visibilityProperty?: boolean }) => boolean;
-  }).checkVisibility;
-  return typeof check !== "function" || check.call(el, { visibilityProperty: true });
 }
 
 /** Mac gets the Finder wording; every other platform gets the generic one. */
