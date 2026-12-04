@@ -3,7 +3,7 @@ import { Fzf } from "fzf";
 import { PRE_PAINT } from "./render";
 import { dispatchKey, highlightSegments, initSearch, originalPositions, type Binding } from "./search";
 import { resultHref } from "./browser";
-import { GIT_CLOSE_EVENT } from "./git/keys";
+import { GIT_CLOSE_EVENT, ROW_MENU_CLOSE_EVENT, ROW_MENU_NEXT_EVENT, ROW_MENU_PREV_EVENT } from "./git/keys";
 
 type FakeElement = {
   tagName: string;
@@ -141,7 +141,7 @@ function findById(root: FakeElement, id: string): FakeElement | undefined {
 
 function fakeDocument(
   rows: FakeElement[] = [],
-  opts: { md?: "source" | "rendered"; git?: boolean } = {},
+  opts: { md?: "source" | "rendered"; git?: boolean; rowMenu?: boolean } = {},
 ) {
   const html = element("html");
   const body = element("body");
@@ -167,6 +167,7 @@ function fakeDocument(
     ["serv-search-status", status],
   ]);
   if (popover) byId.set("serv-git-popover", popover);
+  if (opts.rowMenu) byId.set("serv-row-menu", element("div"));
   const listeners = new Map<string, (event: any) => void>();
   const doc = {
     documentElement: html,
@@ -442,6 +443,40 @@ describe("keymap wiring", () => {
     fake.keydown(event);
     expect(closed).toBe(1);
     expect(prevented()).toBe(1);
+  });
+
+  test("row-menu arrows and Escape go through the page keymap; modifiers do not", () => {
+    const fake = fakeDocument([], { rowMenu: true });
+    let closed = 0;
+    let next = 0;
+    let prev = 0;
+    fake.doc.addEventListener(ROW_MENU_CLOSE_EVENT, () => closed++);
+    fake.doc.addEventListener(ROW_MENU_NEXT_EVENT, () => next++);
+    fake.doc.addEventListener(ROW_MENU_PREV_EVENT, () => prev++);
+    initSearch(fake.doc);
+
+    const down = press({ key: "ArrowDown" });
+    fake.keydown(down.event);
+    expect(next).toBe(1);
+    expect(down.prevented()).toBe(1);
+
+    const up = press({ key: "ArrowUp" });
+    fake.keydown(up.event);
+    expect(prev).toBe(1);
+    expect(up.prevented()).toBe(1);
+
+    const escape = press({ key: "Escape" });
+    fake.keydown(escape.event);
+    expect(closed).toBe(1);
+    expect(escape.prevented()).toBe(1);
+
+    // The live bug moved menu focus with Meta/Alt/Shift combinations.
+    for (const modifier of ["metaKey", "altKey", "ctrlKey", "shiftKey"] as const) {
+      fake.keydown(press({ key: "ArrowDown", [modifier]: true }).event);
+    }
+    expect(next).toBe(1);
+    expect(prev).toBe(1);
+    expect(closed).toBe(1);
   });
 
   test("Shift+S flips Preview/Source only on Markdown pages and is skipped in fields", () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { initRowMenu } from "./client";
-import { GIT_CLOSE_EVENT } from "../git/keys";
+import { GIT_CLOSE_EVENT, ROW_MENU_CLOSE_EVENT, ROW_MENU_NEXT_EVENT, ROW_MENU_PREV_EVENT } from "../git/keys";
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
@@ -208,13 +208,9 @@ function fakeDocument() {
   }
 
   function key(name: string) {
-    const event = {
-      key: name,
-      target: active.current,
-      preventDefault() {},
-      stopPropagation() {},
-    };
-    for (const fn of listeners.get("keydown") ?? []) fn(event);
+    const type =
+      name === "Escape" ? ROW_MENU_CLOSE_EVENT : name === "ArrowDown" ? ROW_MENU_NEXT_EVENT : ROW_MENU_PREV_EVENT;
+    for (const fn of listeners.get(type) ?? []) fn({});
   }
 
   return {
@@ -392,11 +388,19 @@ describe("row menu client", () => {
     expect(fake.reveal.textContent).toBe("Couldn't reveal");
     expect(fake.menu.hidden).toBe(false);
 
+    // Unlike copy feedback, the failure notice must not time the menu out.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(fake.menu.hidden).toBe(false);
+    expect(fake.reveal.textContent).toBe("Couldn't reveal");
+
+    // Reopening restores the label for the next attempt.
+    fake.click(fake.nested);
+    expect(fake.reveal.textContent).toBe("Reveal in Finder");
     globalThis.fetch = (() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
-    fake.click(fake.nested); // close and restore
     fake.click(fake.nested);
     fake.click(fake.reveal);
     await flush();
     expect(fake.reveal.textContent).toBe("Couldn't reveal");
+    expect(fake.menu.hidden).toBe(false);
   });
 });

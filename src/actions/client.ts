@@ -5,11 +5,11 @@
 
 import { resultHref } from "../browser";
 import { canFocus, closest } from "../dom";
-import { GIT_CLOSE_EVENT } from "../git/keys";
+import { GIT_CLOSE_EVENT, ROW_MENU_CLOSE_EVENT, ROW_MENU_NEXT_EVENT, ROW_MENU_PREV_EVENT } from "../git/keys";
 
 const MENU_ID = "serv-row-menu";
 const ITEM_SELECTOR = '[role="menuitem"]';
-/** Feedback stays up long enough to read, then the menu closes. */
+/** Copy feedback stays up long enough to read, then the menu closes. */
 const FEEDBACK_MS = 900;
 
 function currentNavigator(doc: Document): Navigator | null {
@@ -53,11 +53,11 @@ export function initRowMenu(doc: Document): void {
     feedback = null;
   }
 
-  function showFeedback(item: HTMLElement, text: string): void {
+  function showFeedback(item: HTMLElement, text: string, autoClose = true): void {
     restoreFeedback();
     feedback = { item, label: item.textContent ?? "" };
     item.textContent = text;
-    feedbackTimer = setTimeout(() => close(true), FEEDBACK_MS);
+    if (autoClose) feedbackTimer = setTimeout(() => close(true), FEEDBACK_MS);
   }
 
   function close(returnFocus: boolean): void {
@@ -112,7 +112,8 @@ export function initRowMenu(doc: Document): void {
         if (openTrigger === trigger) close(true);
       })
       .catch(() => {
-        if (openTrigger === trigger) showFeedback(item, "Couldn't reveal");
+        // A failed reveal keeps the notice up until the menu closes.
+        if (openTrigger === trigger) showFeedback(item, "Couldn't reveal", false);
       });
   }
 
@@ -134,6 +135,8 @@ export function initRowMenu(doc: Document): void {
   function runAction(item: HTMLElement): void {
     const trigger = openTrigger;
     if (!trigger) return;
+    // Picking an item clears the previous item's notice.
+    restoreFeedback();
     const rel = trigger.getAttribute("data-row-path") ?? "";
     switch (item.getAttribute("data-action")) {
       case "reveal":
@@ -173,24 +176,23 @@ export function initRowMenu(doc: Document): void {
     close(false);
   });
 
-  doc.addEventListener("keydown", (event) => {
+  function moveFocus(step: 1 | -1): void {
     if (!openTrigger) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-      return;
-    }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const list = items();
     if (list.length === 0) return;
-    event.preventDefault();
-    const step = event.key === "ArrowDown" ? 1 : -1;
     const at = list.indexOf(doc.activeElement as HTMLElement);
     const start = at === -1 ? (step === 1 ? list.length - 1 : 0) : at;
     const next = (start + step + list.length) % list.length;
     list[next]?.focus();
+  }
+
+  // The page keymap owns modifier, editable and IME rules, so it dispatches
+  // these only after a binding matched.
+  doc.addEventListener(ROW_MENU_CLOSE_EVENT, () => {
+    if (openTrigger) close(true);
   });
+  doc.addEventListener(ROW_MENU_NEXT_EVENT, () => moveFocus(1));
+  doc.addEventListener(ROW_MENU_PREV_EVENT, () => moveFocus(-1));
 
   // Scroll fires on the scroller, not through bubbling; attach to both known
   // sidebar containers so a row moving under the fixed menu closes it.
