@@ -109,7 +109,8 @@ describe("rendered icons", () => {
     expect(useIds(grid).length).toBe(6);
 
     const frag = await (await respond(dir, "http://localhost/sub/?tree")).text();
-    expect(useIds(frag).length).toBe(1);
+    // One file icon plus its row-menu trigger.
+    expect(useIds(frag).length).toBe(2);
 
     const palette = ["app.ts", "sub/", "README.md", "Dockerfile", "mystery.qqq"]
       .map((path) => paletteIcon(path))

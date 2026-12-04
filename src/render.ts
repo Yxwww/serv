@@ -15,6 +15,7 @@ import { isHiddenPath, rowPath, type Entry as Tag } from "./files";
 import type { GitCard, GitChange } from "./git/repo";
 import { SHOW_HIDDEN_CLASS, SHOW_IGNORED_CLASS, rowHidden } from "./visibility";
 import css from "./styles.css" with { type: "text" };
+import actionsScript from "./actions/actions.bundle.js" with { type: "text" };
 import gitScript from "./git/git.bundle.js" with { type: "text" };
 import searchScript from "./search.bundle.js" with { type: "text" };
 import reviewScript from "./review/review.bundle.js" with { type: "text" };
@@ -274,6 +275,9 @@ const REVIEW_BAR = `<aside class="review-bar" id="serv-review-bar" aria-label="C
 /** One body-level dialog; the line fills it lazily from the `?git` fragment. */
 const GIT_POPOVER = `<div class="git-popover" id="serv-git-popover" role="dialog" aria-label="Repository details" aria-labelledby="serv-git-card-title" tabindex="-1" hidden><div class="git-popover-arrow" aria-hidden="true"></div><div class="git-popover-body" id="serv-git-popover-body"></div></div>`;
 
+/** One body-level row menu; the client anchors it under the clicked row button. */
+const ROW_MENU = `<div class="row-menu" id="serv-row-menu" role="menu" hidden><button type="button" role="menuitem" data-action="reveal">Reveal in Finder</button><button type="button" role="menuitem" data-action="copy-abs">Copy path</button><button type="button" role="menuitem" data-action="copy-rel">Copy relative path</button></div>`;
+
 const PALETTE = `<div class="palette" id="serv-palette" hidden>
 <div class="palette-backdrop" data-palette-close></div>
 <div class="palette-panel" role="dialog" aria-modal="true" aria-label="Search files">
@@ -473,10 +477,10 @@ function pageShell(opts: {
   htmlClass?: string;
   htmlAttrs?: string;
   review?: boolean; // pages where the comment bar is injected
-  root?: string; // absolute served root, written into review pages
+  root?: string; // absolute served root, used by review and row actions
 }): string {
   const review = opts.review === true;
-  const rootAttr = review && opts.root ? ` data-serv-root="${escapeHtml(opts.root)}"` : "";
+  const rootAttr = opts.root ? ` data-serv-root="${escapeHtml(opts.root)}"` : "";
   let trail = "";
   opts.crumbs.forEach((c, i) => {
     const last = i === opts.crumbs.length - 1;
@@ -495,7 +499,9 @@ function pageShell(opts: {
     ? `<div class="nav-backdrop" aria-hidden="true"></div>`
     : "";
   const sidebar = opts.sidebar ?? "";
-  const script = opts.sidebar ? `<script>${SCRIPT}</script><script type="module">${gitScript}</script>` : "";
+  const script = opts.sidebar
+    ? `<script>${SCRIPT}</script><script type="module">${gitScript}</script><script type="module">${actionsScript}</script>`
+    : "";
   const bodyScript = opts.bodyScript ? `<script>${opts.bodyScript}</script>` : "";
   const fullPath = "/" + opts.crumbs.slice(1).map((c) => c.label).join("/");
   const classes = [DEFAULT_CLASSES, opts.htmlClass].filter(Boolean).join(" ");
@@ -532,6 +538,7 @@ ${raw}
 ${backdrop}
 ${review ? REVIEW_BAR : ""}
 ${opts.sidebar ? GIT_POPOVER : ""}
+${opts.sidebar ? ROW_MENU : ""}
 ${PALETTE}
 ${script}${bodyScript}<script type="module">${searchScript}</script>${review ? `<script type="module">${reviewScript}</script>` : ""}
 </body>
@@ -659,7 +666,7 @@ function formatTime(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function renderNotFound(opts: { rootLabel: string; path: string; sidebar?: string }): string {
+export function renderNotFound(opts: { rootLabel: string; path: string; sidebar?: string; root?: string }): string {
   const path = opts.path.startsWith("/") ? opts.path : "/" + opts.path;
   const parent = parentHref(path);
   return pageShell({
@@ -673,6 +680,7 @@ export function renderNotFound(opts: { rootLabel: string; path: string; sidebar?
 <p class="note">If this came from a relative link that goes above the served folder, serve a higher directory.</p>
 </div>`,
     sidebar: opts.sidebar,
+    root: opts.root,
   });
 }
 
@@ -690,6 +698,7 @@ export function renderError(opts: {
   rootLabel: string;
   path: string;
   sidebar?: string;
+  root?: string;
   status: 403 | 500;
   message: string;
 }): string {
@@ -704,6 +713,7 @@ export function renderError(opts: {
 <p><a href="/">&larr; ${escapeHtml(opts.rootLabel)}</a> &middot; <a href="${escapeHtml(parent)}">parent listing</a></p>
 </div>`,
     sidebar: opts.sidebar,
+    root: opts.root,
   });
 }
 
@@ -865,7 +875,7 @@ ${cards}
   });
 }
 
-type ViewerBase = { rootLabel: string; rel: string; sidebar?: string };
+type ViewerBase = { rootLabel: string; rel: string; sidebar?: string; root?: string };
 
 function viewerPage(opts: ViewerBase & { body: string; bodyScript?: string }): string {
   return pageShell({
@@ -876,6 +886,7 @@ function viewerPage(opts: ViewerBase & { body: string; bodyScript?: string }): s
     rawBlank: true,
     sidebar: opts.sidebar,
     bodyScript: opts.bodyScript,
+    root: opts.root,
   });
 }
 
@@ -901,6 +912,7 @@ export function renderImageViewer(opts: ViewerBase & {
     rootLabel: opts.rootLabel,
     rel: opts.rel,
     sidebar: opts.sidebar,
+    root: opts.root,
     body: `<figure class="image-viewer"><a class="image-link" href="${raw}" target="_blank" rel="noopener"><img id="serv-viewer-img" src="${raw}" alt="${name}"></a><figcaption><span id="serv-viewer-dims"></span><span class="dot">·</span>${formatSize(opts.size)}</figcaption></figure>${nav}`,
     bodyScript: `(function () {
   var img = document.getElementById("serv-viewer-img");
@@ -921,6 +933,7 @@ export function renderFrameViewer(opts: ViewerBase & { src: string }): string {
     rootLabel: opts.rootLabel,
     rel: opts.rel,
     sidebar: opts.sidebar,
+    root: opts.root,
     body: `<iframe class="viewer-frame" src="${src}" title="${title}"></iframe>`,
   });
 }
@@ -932,6 +945,7 @@ export function renderMediaViewer(opts: ViewerBase & { kind: "video" | "audio" }
     rootLabel: opts.rootLabel,
     rel: opts.rel,
     sidebar: opts.sidebar,
+    root: opts.root,
     body: `<${tag} class="viewer-media" controls src="${src}"></${tag}>`,
   });
 }
@@ -942,6 +956,7 @@ export function renderBinaryViewer(opts: ViewerBase & { size: number; type: stri
     rootLabel: opts.rootLabel,
     rel: opts.rel,
     sidebar: opts.sidebar,
+    root: opts.root,
     body: `<div class="file-card"><div class="file-card-name">${escapeHtml(basename(opts.rel))}</div><p>${escapeHtml(opts.type)}</p><p>${formatSize(opts.size)}</p><a class="button" href="${raw}" target="_blank" rel="noopener" download>Open raw / download</a></div>`,
   });
 }

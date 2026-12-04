@@ -3,6 +3,8 @@
  * possible so rerunning the server does not pile up tabs.
  */
 
+import { dirname } from "node:path";
+
 /** Upstream's list and order: the first one running wins. */
 export const CHROMIUM_BROWSERS = [
   "Google Chrome Canary",
@@ -101,6 +103,14 @@ export function osascriptArgv(browser: string, url: string): string[] {
   return ["osascript", "-e", OPEN_SCRIPT, "-l", "JavaScript", url, browser];
 }
 
+/** The file manager command for a path; pure so tests can cover every platform. */
+export function revealCommand(absPath: string, isDir: boolean, platform = process.platform): string[] {
+  if (platform === "darwin") return ["open", "-R", absPath];
+  if (platform === "win32") return ["explorer", `/select,${absPath}`];
+  // Only macOS and Windows select the item; elsewhere open the containing folder.
+  return ["xdg-open", isDir ? absPath : dirname(absPath)];
+}
+
 function openerCommand(url: string): string[] {
   return process.platform === "darwin"
     ? ["open", url]
@@ -115,6 +125,33 @@ function spawnOpener(url: string): void {
     Bun.spawn(openerCommand(url), { stdio: ["ignore", "ignore", "ignore"] });
   } catch {
     // Same: the printed URL is still usable.
+  }
+}
+
+export type RevealSpawner = (argv: string[]) => void;
+
+function spawnReveal(argv: string[]): void {
+  try {
+    // A missing file manager must not fail the request; the file still serves.
+    Bun.spawn(argv, { stdio: ["ignore", "ignore", "ignore"] });
+  } catch {
+    // Best effort, like the opener.
+  }
+}
+
+let revealSpawner: RevealSpawner = spawnReveal;
+
+/** Test hook: replace the spawner so tests never launch the OS file manager. */
+export function setRevealSpawner(spawner: RevealSpawner | undefined): void {
+  revealSpawner = spawner ?? spawnReveal;
+}
+
+/** Fire-and-forget: returns immediately and handles every failure internally. */
+export function revealPath(absPath: string, isDir: boolean): void {
+  try {
+    revealSpawner(revealCommand(absPath, isDir));
+  } catch {
+    // Same: the action is best effort.
   }
 }
 

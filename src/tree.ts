@@ -1,6 +1,6 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { chevronIcon, closeIcon, fileIcon, folderIcon, folderOpenIcon } from "./icons";
+import { chevronIcon, closeIcon, dotsIcon, fileIcon, folderIcon, folderOpenIcon } from "./icons";
 import { compareEntries, escapeHtml, tagAttrs } from "./render";
 import { rowPath, type Entry as Tag, type Row } from "./files";
 import { gitLine, isRepoDir, repoFor, setLineCacheLimit, type GitLine } from "./git/repo";
@@ -218,6 +218,11 @@ function gitLineButton(path: string, name: string, line: GitLine, root = false):
   return `<button type="button" class="git-line${root ? " git-line-root" : ""}" data-git-path="${escapeHtml(path)}" title="${text}" aria-haspopup="dialog" aria-controls="serv-git-popover" aria-expanded="false" aria-label="Git details for ${label}: ${text}"><span class="git-line-text">${text}</span>${chevronIcon()}</button>`;
 }
 
+/** The per-row "⋯" trigger; the client owns the menu and its CSS. */
+function rowMenuButton(rel: string, name: string): string {
+  return `<button type="button" class="row-menu-btn" data-row-path="${escapeHtml(rel)}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${escapeHtml(name)}">${dotsIcon()}</button>`;
+}
+
 /** Paths of exactly the rows the sidebar renders, for tagRows. */
 export function treeRowPaths(levels: TreeLevels): Row[] {
   const rows: Row[] = [];
@@ -245,7 +250,7 @@ function entryLi(
   if (!entry.dir) {
     const here = rel === activeRel;
     const current = here ? ' aria-current="page"' : "";
-    return `<li class="f${here ? " current" : ""}"${attrs} style="--depth:${depth}"><span class="ticon">${fileIcon(entry.name)}</span><a href="${href}"${current}>${label}</a></li>`;
+    return `<li class="f${here ? " current" : ""}"${attrs} style="--depth:${depth}"><span class="ticon">${fileIcon(entry.name)}</span><a href="${href}"${current}>${label}</a>${rowMenuButton(rel, entry.name)}</li>`;
   }
 
   const here = rel === activeRel;
@@ -259,12 +264,13 @@ function entryLi(
     ? `<span class="tree-row-main">${link}${gitLineButton(rel, entry.name, line)}</span>`
     : link;
   const classes = `d${here ? " current" : ""}${line ? " git" : ""}`;
+  const menu = rowMenuButton(rel, entry.name);
   // Open only the folders that lead to the current page; the rest load on demand.
   if (here || activeRel.startsWith(rel + "/")) {
     const children = renderLevel(rel, activeRel, tags, levels, git);
-    return `<li class="${classes}"${attrs}><details open data-src="${href}" data-loaded="1"><summary style="--depth:${depth}">${icons}${summary}</summary>${children}</details></li>`;
+    return `<li class="${classes}"${attrs}><details open data-src="${href}" data-loaded="1"><summary style="--depth:${depth}">${icons}${summary}${menu}</summary>${children}</details></li>`;
   }
-  return `<li class="${classes}"${attrs}><details data-src="${href}" data-loaded="0"><summary style="--depth:${depth}">${icons}${summary}</summary><ul></ul></details></li>`;
+  return `<li class="${classes}"${attrs}><details data-src="${href}" data-loaded="0"><summary style="--depth:${depth}">${icons}${summary}${menu}</summary><ul></ul></details></li>`;
 }
 
 function renderLevel(
@@ -298,7 +304,7 @@ export function renderSidebar(
   const rootLabel = basename(rootAbs) || rootAbs;
   const rootLine = git?.get("");
   const rootButton = rootLine ? gitLineButton("", rootLabel, rootLine, true) : "";
-  return `<aside class="sidebar" id="serv-tree"><div class="sidebar-head"><div class="sidebar-brand"><a class="brand" href="/" title="Home">serv<span class="brand-dot">.</span></a><span class="brand-root" title="${escapeHtml(rootAbs)}">${escapeHtml(rootLabel)}</span><button type="button" class="nav-close" title="Close file tree" aria-label="Close file tree">${closeIcon()}</button></div>${rootButton}</div><nav class="tree sidebar-scroll" aria-label="Files">${tree}</nav></aside>`;
+  return `<aside class="sidebar" id="serv-tree"><div class="sidebar-head"><div class="sidebar-brand"><a class="brand" href="/" title="Home">serv<span class="brand-dot">.</span></a><span class="brand-root" title="${escapeHtml(rootAbs)}">${escapeHtml(rootLabel)}</span>${rowMenuButton("", rootLabel)}<button type="button" class="nav-close" title="Close file tree" aria-label="Close file tree">${closeIcon()}</button></div>${rootButton}</div><nav class="tree sidebar-scroll" aria-label="Files">${tree}</nav></aside>`;
 }
 
 /** Children of one directory, for the lazy `GET /dir/?tree` expansion. */
