@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OPEN_SCRIPT, osascriptArgv, pickBrowser } from "./open";
+import { OPEN_SCRIPT, osascriptArgv, pickBrowser, revealCommand } from "./open";
 
 describe("pickBrowser", () => {
   test("returns null when no Chromium browser is running", () => {
@@ -25,5 +25,15 @@ describe("osascriptArgv", () => {
     expect(argv.slice(3)).toEqual(["-l", "JavaScript", url, "Google Chrome"]);
     // The URL travels through argv, never through the script text.
     expect(argv[2]).not.toContain(url);
+  });
+});
+
+describe("revealCommand", () => {
+  test("selects on macOS and Windows, and opens the folder elsewhere", () => {
+    expect(revealCommand("/tmp/a.md", false, "darwin")).toEqual(["open", "-R", "/tmp/a.md"]);
+    expect(revealCommand("/tmp/a.md", false, "win32")).toEqual(["explorer", "/select,/tmp/a.md"]);
+    // Linux has no reveal, so a file opens its folder and a directory itself.
+    expect(revealCommand("/tmp/a.md", false, "linux")).toEqual(["xdg-open", "/tmp"]);
+    expect(revealCommand("/tmp/docs", true, "linux")).toEqual(["xdg-open", "/tmp/docs"]);
   });
 });

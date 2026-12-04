@@ -7,7 +7,11 @@
  *
  * `--base` resolves a relative path against another directory, for wrappers
  * that launch the CLI from a different working directory.
+ *
+ * In an interactive terminal: `o` + Enter reopens the URL, `q` + Enter quits,
+ * and `h` + Enter lists the shortcuts.
  */
+import { createInterface } from "node:readline";
 import { openBrowser } from "./open";
 import { resolveInput, respond } from "./serve";
 
@@ -23,6 +27,9 @@ const USAGE = `usage: serv [path] [--port N] [--no-open] [--base DIR]
   --no-open do not open the browser
   --base    resolve a relative path against this directory
 `;
+
+const SHORTCUT_HINT = "\x1b[2mpress o + enter to open, q + enter to quit, h + enter for help\x1b[0m\n";
+const SHORTCUT_HELP = `\n  o + enter  open in browser\n  q + enter  quit\n  h + enter  show this help\n`;
 
 type Args = { path: string; base: string; port: number | null; open: boolean };
 
@@ -88,6 +95,38 @@ function listen(root: string, startPort: number) {
   throw new Error(`no free port in ${startPort}..${startPort + PORT_TRIES - 1}`);
 }
 
+/** Map one input line to a shortcut; anything unrecognized is ignored. */
+export function shortcutAction(line: string): "open" | "quit" | "help" | null {
+  switch (line.trim().toLowerCase()) {
+    case "o":
+      return "open";
+    case "q":
+      return "quit";
+    case "h":
+      return "help";
+    default:
+      return null;
+  }
+}
+
+/** Line mode, not raw: Ctrl+C keeps reaching the OS and stops the process. */
+function installShortcuts(server: ReturnType<typeof listen>, url: string): void {
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+  rl.on("line", async (line) => {
+    switch (shortcutAction(line)) {
+      case "open":
+        openBrowser(url);
+        break;
+      case "help":
+        process.stdout.write(SHORTCUT_HELP);
+        break;
+      case "quit":
+        await server.stop();
+        process.exit(0);
+    }
+  });
+}
+
 const main = async (argv: string[]): Promise<number> => {
   let args: Args;
   try {
@@ -119,6 +158,10 @@ const main = async (argv: string[]): Promise<number> => {
 
   const url = `http://127.0.0.1:${server.port}${input.startPath}`;
   process.stdout.write(`serving ${input.root}\n${url}\n`);
+  if (process.stdin.isTTY) {
+    process.stdout.write(SHORTCUT_HINT);
+    installShortcuts(server, url);
+  }
   if (args.open) openBrowser(url);
   return 0;
 };

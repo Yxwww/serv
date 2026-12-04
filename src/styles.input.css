@@ -468,6 +468,103 @@ body.nav-open .nav-backdrop {
 }
 
 /* ---------------------------------------------------------------------------
+   Row action menu: the trigger hides until its row is hovered, focused or
+   current; touch has no hover, so it stays visible there.
+   ------------------------------------------------------------------------- */
+.row-menu-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-secondary);
+  cursor: pointer;
+  /* Hidden without reflow: the space stays reserved, so hover never moves rows. */
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.row-menu-btn .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.row-menu-btn:hover {
+  background: var(--color-hover);
+  color: var(--color-primary);
+}
+
+.row-menu-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.tree li.f:hover > .row-menu-btn,
+.tree summary:hover > .row-menu-btn,
+.sidebar-head:hover .row-menu-btn,
+.tree li.f:focus-within > .row-menu-btn,
+.tree summary:focus-within > .row-menu-btn,
+.sidebar-head:focus-within .row-menu-btn,
+.tree li.f.current > .row-menu-btn,
+.tree li.d.current > details > summary > .row-menu-btn,
+.row-menu-btn:focus-visible,
+.row-menu-btn[aria-expanded="true"] {
+  visibility: visible;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .row-menu-btn {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
+.row-menu {
+  position: fixed;
+  z-index: 46;
+  min-width: 11rem;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.row-menu[hidden] {
+  display: none;
+}
+
+.row-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.row-menu button:hover,
+.row-menu button:focus-visible {
+  background: var(--color-hover);
+  outline: none;
+}
+
+/* ---------------------------------------------------------------------------
    Git status line, repo card and its popover
    ------------------------------------------------------------------------- */
 .tree .tree-row-main {

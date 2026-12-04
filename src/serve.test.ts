@@ -1,5 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { folderPort, parseArgs } from "./cli";
@@ -7,9 +7,11 @@ import { scanFiles, tagRows } from "./files";
 import { ENTRY_LIMIT, listEntries, renderListing, renderMarkdownHtml, renderMarkdownPage, renderSourcePage } from "./render";
 import { resolveInput, resolveRequest, respond, SOURCE_LIMIT } from "./serve";
 import { MAX_TREE_ENTRIES, readTreeLevel, readTreeLevels, renderSidebar, renderTreeFragment } from "./tree";
+import { revealCommand, setRevealSpawner } from "./open";
 
 const tmp = mkdtempSync(join(tmpdir(), "serv-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => setRevealSpawner(undefined));
 
 let n = 0;
 function fixtureDir(name: string): string {
@@ -466,6 +468,130 @@ describe("sidebar depth", () => {
 
     const frag = renderTreeFragment("a/b", undefined, readTreeLevel(dir, "a/b"));
     expect(frag).toContain('style="--depth:2">… 2 more</a>');
+  });
+});
+
+describe("row actions", () => {
+  test("each row carries a menu button with its root-relative path", async () => {
+    const dir = fixtureDir("row-actions");
+    mkdirSync(join(dir, "docs", "guide"), { recursive: true });
+    writeFileSync(join(dir, "docs", "a.md"), "x\n");
+
+    const html = await (await respond(dir, "http://localhost/docs/a.md")).text();
+
+    // The file trigger is the last child, after the anchor.
+    expect(html).toContain('</a><button type="button" class="row-menu-btn" data-row-path="docs/a.md"');
+    // A collapsed child directory and the root row carry their own paths.
+    expect(html).toContain('class="row-menu-btn" data-row-path="docs/guide"');
+    expect(html).toContain('class="row-menu-btn" data-row-path=""');
+    expect(html).toContain('aria-label="More actions for a.md"');
+    expect(html).toContain('aria-label="More actions for guide"');
+  });
+});
+
+describe("reveal action", () => {
+  test("POST ?reveal spawns the file manager and returns 204", async () => {
+    const dir = fixtureDir("reveal");
+    writeFileSync(join(dir, "note.md"), "# Hi\n");
+    mkdirSync(join(dir, "docs"));
+    const calls: string[][] = [];
+    setRevealSpawner((argv) => {
+      calls.push(argv);
+    });
+    const headers = { "x-serv-action": "reveal" };
+
+    // A directory must work without a trailing slash, before the usual redirect.
+    const file = await respond(dir, "http://localhost/note.md?reveal", headers, "POST");
+    const folder = await respond(dir, "http://localhost/docs?reveal", headers, "POST");
+    const root = await respond(dir, "http://localhost/?reveal", headers, "POST");
+
+    expect([file.status, folder.status, root.status]).toEqual([204, 204, 204]);
+    expect(await file.text()).toBe("");
+    expect(calls).toEqual([
+      revealCommand(realpathSync(join(dir, "note.md")), false),
+      revealCommand(realpathSync(join(dir, "docs")), true),
+      revealCommand(realpathSync(dir), true),
+    ]);
+  });
+
+  test("reveal rejects symlinks that escape the root", async () => {
+    const dir = fixtureDir("reveal-symlink");
+    const outside = fixtureDir("reveal-outside");
+    writeFileSync(join(outside, "secret.txt"), "x\n");
+    writeFileSync(join(dir, "inside.txt"), "x\n");
+    mkdirSync(join(dir, "inside-dir"));
+    symlinkSync(outside, join(dir, "outdir"));
+    symlinkSync(join(dir, "inside.txt"), join(dir, "inlink.txt"));
+    symlinkSync(join(dir, "inside-dir"), join(dir, "indir"));
+    const calls: string[][] = [];
+    setRevealSpawner((argv) => {
+      calls.push(argv);
+    });
+    const headers = { "x-serv-action": "reveal" };
+
+    expect((await respond(dir, "http://localhost/outdir/secret.txt?reveal", headers, "POST")).status).toBe(404);
+    expect((await respond(dir, "http://localhost/outdir?reveal", headers, "POST")).status).toBe(404);
+    expect(calls.length).toBe(0);
+
+    expect((await respond(dir, "http://localhost/inlink.txt?reveal", headers, "POST")).status).toBe(204);
+    expect((await respond(dir, "http://localhost/indir?reveal", headers, "POST")).status).toBe(204);
+    expect(calls).toEqual([
+      revealCommand(realpathSync(join(dir, "inside.txt")), false),
+      revealCommand(realpathSync(join(dir, "inside-dir")), true),
+    ]);
+  });
+
+  test("reveal refuses missing proof, cross-site requests and foreign origins", async () => {
+    const dir = fixtureDir("reveal-guards");
+    writeFileSync(join(dir, "note.md"), "x\n");
+    const calls: string[][] = [];
+    setRevealSpawner((argv) => {
+      calls.push(argv);
+    });
+    const url = "http://localhost/note.md?reveal";
+    const ok = { "x-serv-action": "reveal" };
+
+    expect((await respond(dir, url, undefined, "POST")).status).toBe(403);
+    expect((await respond(dir, url, { ...ok, "sec-fetch-site": "cross-site" }, "POST")).status).toBe(403);
+    expect((await respond(dir, url, { ...ok, "sec-fetch-site": "same-site" }, "POST")).status).toBe(403);
+    expect((await respond(dir, url, { ...ok, origin: "http://evil.test", host: "localhost" }, "POST")).status).toBe(403);
+    expect((await respond(dir, url, { ...ok, origin: "http://localhost:3000", host: "localhost" }, "POST")).status).toBe(403);
+
+    // A matching origin and the same-origin header are allowed.
+    expect((await respond(dir, url, { ...ok, origin: "http://localhost:3000", host: "localhost:3000" }, "POST")).status).toBe(204);
+    expect((await respond(dir, url, { ...ok, "sec-fetch-site": "same-origin" }, "POST")).status).toBe(204);
+    expect(calls.length).toBe(2);
+  });
+
+  test("reveal answers 404 for missing paths and traversal", async () => {
+    const dir = fixtureDir("reveal-404");
+    const calls: string[][] = [];
+    setRevealSpawner((argv) => {
+      calls.push(argv);
+    });
+    const headers = { "x-serv-action": "reveal" };
+
+    expect((await respond(dir, "http://localhost/nope?reveal", headers, "POST")).status).toBe(404);
+    expect((await respond(dir, "http://localhost/%2e%2e%2fsecret?reveal", headers, "POST")).status).toBe(404);
+    expect(calls.length).toBe(0);
+  });
+
+  test("?reveal only accepts POST", async () => {
+    const dir = fixtureDir("reveal-method");
+    writeFileSync(join(dir, "note.md"), "x\n");
+    mkdirSync(join(dir, "docs"));
+    const calls: string[][] = [];
+    setRevealSpawner((argv) => {
+      calls.push(argv);
+    });
+
+    // The method wins even without the custom header or a trailing slash.
+    for (const path of ["/note.md", "/docs"]) {
+      const res = await respond(dir, `http://localhost${path}?reveal`);
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("POST");
+    }
+    expect(calls.length).toBe(0);
   });
 });
 
@@ -1370,6 +1496,28 @@ describe("git client bundle", () => {
   });
 });
 
+describe("actions bundle", () => {
+  test("src/actions/actions.bundle.js is the current build of src/actions/client.ts", () => {
+    const root = join(import.meta.dir, "..");
+    const out = join(fixtureDir("actions-build"), "actions.bundle.js");
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "build",
+        join(root, "src/actions/client.ts"),
+        "--minify",
+        "--target=browser",
+        "--format=esm",
+        "--outfile",
+        out,
+      ],
+      { cwd: root, stdout: "ignore", stderr: "pipe" },
+    );
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    expect(readFileSync(out, "utf8")).toBe(readFileSync(join(root, "src/actions/actions.bundle.js"), "utf8"));
+  });
+});
+
 describe("review bundle", () => {
   test("src/review/review.bundle.js is the current build of src/review/client.ts", () => {
     const root = join(import.meta.dir, "..");
@@ -1404,25 +1552,30 @@ describe("review bundle", () => {
     expect(markdown).toContain('class="min-h-dvh bg-body text-primary serv-review-page"');
     expect(markdown).toContain(`data-serv-root="${dir}"`);
     expect(markdown).toContain(">Copy comments</button>");
-    expect(modules(markdown)).toBe(3); // git popover, search, review
+    expect(modules(markdown)).toBe(4); // git popover, row menu, search, review
 
     const source = await (await respond(dir, "http://localhost/app.ts")).text();
     expect(source).toContain('id="serv-review-bar"');
     expect(source).toContain(`data-serv-root="${dir}"`);
-    expect(modules(source)).toBe(3);
+    expect(modules(source)).toBe(4);
 
     const listing = await (await respond(dir, "http://localhost/")).text();
     expect(listing).toContain('id="serv-review-bar"');
     expect(listing).toContain(`data-serv-root="${dir}"`);
-    expect(modules(listing)).toBe(3);
+    expect(modules(listing)).toBe(4);
 
     const image = await (
       await respond(dir, "http://localhost/pic.png", { "sec-fetch-dest": "document" })
     ).text();
     expect(image).not.toContain('id="serv-review-bar"');
     expect(image).not.toContain('class="min-h-dvh bg-body text-primary serv-review-page"');
-    expect(image).not.toContain("data-serv-root");
-    expect(modules(image)).toBe(2); // git popover, search
+    // The viewer has no review bar but still needs the root for Copy path.
+    expect(image).toContain(`data-serv-root="${dir}"`);
+    expect(modules(image)).toBe(3); // git popover, row menu, search
+
+    const missing = await respond(dir, "http://localhost/nope.md");
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toContain(`data-serv-root="${dir}"`);
   });
 
   test("the served root attribute is HTML-escaped", async () => {

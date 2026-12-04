@@ -17,6 +17,7 @@ export type IconId =
   | "brand-swift"
   | "brand-terraform"
   | "chevron-down"
+  | "dots"
   | "file"
   | "file-certificate"
   | "file-code"
@@ -54,8 +55,8 @@ export type IconId =
   | "video"
   | "x";
 
-export const SPRITE_HASH = "e4a466029a39";
-export const SPRITE_URL = "/?icons=e4a466029a39";
+export const SPRITE_HASH = "72d0b588265b";
+export const SPRITE_URL = "/?icons=72d0b588265b";
 
 export const EXTENSION_ICONS: ReadonlyMap<string, IconId> = new Map<string, IconId>([
   [".7z", "file-type-zip"],

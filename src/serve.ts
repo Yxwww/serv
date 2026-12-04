@@ -45,6 +45,7 @@ import {
 } from "./tree";
 import { entriesUnder, rowPath, scanFiles, tagRows, type Entry as Tag, type Row } from "./files";
 import { gitCardResult, type GitChange } from "./git/repo";
+import { revealPath } from "./open";
 
 type Input = { kind: "dir" | "file"; root: string; startPath: string };
 
@@ -258,10 +259,14 @@ function htmlResponse(html: string, status = 200, headers: Record<string, string
   });
 }
 
-function textResponse(body: string, status: number): Response {
+function textResponse(body: string, status: number, extra: Record<string, string> = {}): Response {
   return new Response(body, {
     status,
-    headers: { "content-type": "text/plain; charset=utf-8", "content-length": String(Buffer.byteLength(body)) },
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": String(Buffer.byteLength(body)),
+      ...extra,
+    },
   });
 }
 
@@ -384,6 +389,7 @@ async function route(
   root: string,
   requestUrl: string,
   headers?: RequestHeaders,
+  method = "GET",
 ): Promise<Response> {
   const url = new URL(requestUrl, "http://127.0.0.1");
   if (url.pathname === "/favicon.ico" && !isFile(join(root, "favicon.ico"))) {
@@ -399,9 +405,54 @@ async function route(
   const rootLabel = basename(root) || root;
   const raw = url.searchParams.has("raw");
   const wantsGit = url.searchParams.has("git");
+  const wantsReveal = url.searchParams.has("reveal");
   const range = headerValue(headers, "range");
   const serveFile = (path: string, type?: string, extra: Record<string, string> = {}) =>
     fileResponse(path, type, extra, range);
+
+  if (wantsReveal) {
+    if (method !== "POST") return textResponse("Method Not Allowed\n", 405, { allow: "POST" });
+    // A custom header cannot be set cross-origin without a preflight, and the
+    // page's own fetch sets it; a plain form POST cannot reveal anything.
+    if (headerValue(headers, "x-serv-action") !== "reveal") return textResponse("Forbidden\n", 403);
+    // Same cross-site guard as ?git: curl, same-origin and direct navigations pass.
+    const site = headerValue(headers, "sec-fetch-site");
+    if (site !== undefined && site !== "same-origin" && site !== "none") {
+      return textResponse("Forbidden\n", 403);
+    }
+    const origin = headerValue(headers, "origin");
+    if (origin !== undefined) {
+      let originHost: string | undefined;
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        // A malformed Origin is foreign.
+      }
+      if (!originHost || originHost !== headerValue(headers, "host")) {
+        return textResponse("Forbidden\n", 403);
+      }
+    }
+    // A reveal action has no page to show; outside and missing are both 404.
+    if (target.kind === "outside" || target.kind === "missing") {
+      return textResponse("Not Found\n", 404);
+    }
+    // Lexical containment does not see symlinks. Reveal only the canonical
+    // target, and only while it stays inside the canonical root.
+    let realRoot: string;
+    let realTarget: string;
+    try {
+      realRoot = realpathSync(root);
+      realTarget = realpathSync(target.path);
+    } catch {
+      return textResponse("Not Found\n", 404);
+    }
+    const realPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    if (realTarget !== realRoot && !realTarget.startsWith(realPrefix)) {
+      return textResponse("Not Found\n", 404);
+    }
+    revealPath(realTarget, target.kind === "dir");
+    return new Response(null, { status: 204 });
+  }
 
   if (target.kind === "outside") return textResponse("Forbidden\n", 403);
 
@@ -412,7 +463,7 @@ async function route(
     } catch {
       // Keep the encoded form rather than failing the 404 page.
     }
-    return htmlResponse(renderNotFound({ rootLabel, path, sidebar: await sidebarFor(root, "", true) }), 404);
+    return htmlResponse(renderNotFound({ rootLabel, path, sidebar: await sidebarFor(root, "", true), root }), 404);
   }
 
   if (wantsGit) {
@@ -596,17 +647,17 @@ async function route(
       } catch {
         // A readable image in an unlistable folder still gets its viewer.
       }
-      page = renderImageViewer({ rootLabel, rel: target.rel, sidebar, size, ...nav });
+      page = renderImageViewer({ rootLabel, rel: target.rel, sidebar, size, root, ...nav });
     } else if (ext === ".pdf") {
-      page = renderFrameViewer({ rootLabel, rel: target.rel, sidebar, src: fileHref(target.rel) + "?raw" });
+      page = renderFrameViewer({ rootLabel, rel: target.rel, sidebar, root, src: fileHref(target.rel) + "?raw" });
     } else if (VIDEO_EXTS.has(ext)) {
-      page = renderMediaViewer({ kind: "video", rootLabel, rel: target.rel, sidebar });
+      page = renderMediaViewer({ kind: "video", rootLabel, rel: target.rel, sidebar, root });
     } else if (AUDIO_EXTS.has(ext)) {
-      page = renderMediaViewer({ kind: "audio", rootLabel, rel: target.rel, sidebar });
+      page = renderMediaViewer({ kind: "audio", rootLabel, rel: target.rel, sidebar, root });
     } else if (HTML_EXTS.has(ext)) {
-      page = renderFrameViewer({ rootLabel, rel: target.rel, sidebar, src: fileHref(target.rel) });
+      page = renderFrameViewer({ rootLabel, rel: target.rel, sidebar, root, src: fileHref(target.rel) });
     } else {
-      page = renderBinaryViewer({ rootLabel, rel: target.rel, sidebar, size, type: rawTypeFor(target.path) });
+      page = renderBinaryViewer({ rootLabel, rel: target.rel, sidebar, root, size, type: rawTypeFor(target.path) });
     }
 
     return htmlResponse(page, 200, VARY_DEST);
@@ -628,6 +679,7 @@ async function route(
         rootLabel,
         path,
         sidebar: renderSidebar(root, target.rel, errorTags, levels),
+        root,
         status,
         message: status === 403 ? "Permission denied" : "Could not read this path",
       }),
@@ -643,7 +695,7 @@ export async function respond(
   headers?: RequestHeaders,
   method = "GET",
 ): Promise<Response> {
-  const response = await route(root, requestUrl, headers);
+  const response = await route(root, requestUrl, headers, method);
   if (method !== "HEAD") return response;
   return new Response(null, { status: response.status, headers: response.headers });
 }

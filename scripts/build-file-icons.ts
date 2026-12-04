@@ -32,6 +32,7 @@ const ICON_NAMES = [
   "brand-swift",
   "brand-terraform",
   "chevron-down",
+  "dots",
   "file",
   "file-certificate",
   "file-code",

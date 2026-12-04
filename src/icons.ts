@@ -12,6 +12,7 @@ function iconMarkup(id: IconId): string {
 // makes each rendered row a map lookup instead of a template allocation.
 const UI_IDS: IconId[] = [
   "chevron-down",
+  "dots",
   "file",
   "file-settings",
   "folder",
@@ -72,6 +73,10 @@ export function closeIcon(): string {
 
 export function chevronIcon(): string {
   return markupFor("chevron-down");
+}
+
+export function dotsIcon(): string {
+  return markupFor("dots");
 }
 
 export function gitBranchIcon(): string {
