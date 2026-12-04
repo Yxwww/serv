@@ -379,6 +379,9 @@ describe("row menu client", () => {
   test("a failed reveal shows the failure message instead of closing silently", async () => {
     const fake = fakeDocument();
     initRowMenu(fake.doc);
+    // Platform wording comes from the host navigator; assert the failure path
+    // restores whatever label the client installed.
+    const revealLabel = fake.reveal.textContent;
 
     globalThis.fetch = (() =>
       Promise.resolve({ ok: false, status: 403 })) as unknown as typeof fetch;
@@ -395,7 +398,7 @@ describe("row menu client", () => {
 
     // Reopening restores the label for the next attempt.
     fake.click(fake.nested);
-    expect(fake.reveal.textContent).toBe("Reveal in Finder");
+    expect(fake.reveal.textContent).toBe(revealLabel);
     globalThis.fetch = (() => Promise.reject(new Error("offline"))) as unknown as typeof fetch;
     fake.click(fake.nested);
     fake.click(fake.reveal);
